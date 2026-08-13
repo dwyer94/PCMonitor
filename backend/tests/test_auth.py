@@ -160,7 +160,7 @@ def test_a_wide_bind_with_no_token_falls_back_to_loopback():
     """The one that would quietly publish this machine to the network."""
     assert guard_bind("0.0.0.0", None) == "127.0.0.1"
     assert guard_bind("0.0.0.0", "") == "127.0.0.1"
-    assert guard_bind("192.168.1.34", None) == "127.0.0.1"
+    assert guard_bind("192.168.1.50", None) == "127.0.0.1"
 
 
 def test_a_wide_bind_with_a_token_is_left_alone():
@@ -347,13 +347,13 @@ def test_a_socket_from_another_origin_is_refused():
     JSON either.
     """
     assert same_origin("http://evil.example", "127.0.0.1:8088") is False
-    assert same_origin("https://192.168.1.235:8088", "127.0.0.1:8088") is False
+    assert same_origin("https://192.168.1.50:8088", "127.0.0.1:8088") is False
     # Same host, different port is a different origin.
     assert same_origin("http://127.0.0.1:5173", "127.0.0.1:8088") is False
 
 
 def test_our_own_pages_are_allowed():
-    for host in ("127.0.0.1:8088", "192.168.1.235:8088", "pcmonitor.local:8088"):
+    for host in ("127.0.0.1:8088", "192.168.1.50:8088", "pcmonitor.local:8088"):
         assert same_origin(f"http://{host}", host) is True, host
     # The Vite dev server proxies the upgrade, so the origin it forwards is
     # its own — and its Host header matches it. Development must keep working.

@@ -66,11 +66,22 @@ re-include a file whose parent directory is excluded. Build output is `dist/`,
 which is covered separately. Run `git status` after `git init` and read the
 untracked list once before the first `git add`.
 
-The one thing worth checking with fresh eyes: `scripts/firewall.ps1` names no
-addresses, and `README.md` quotes this machine's LAN address `192.168.1.235`
-and its mDNS name in the step-6 proof section. Neither is a secret on a home
-LAN, but decide deliberately rather than by accident if the repository is ever
-going anywhere but this machine.
+That check has since been made and acted on. `scripts/firewall.ps1` names no
+addresses; `README.md` quoted this machine's LAN address and its NordLynx
+address in the step-6 proof and firewall sections, and both now read `<lan-ip>`
+and `<vpn-ip>`. Neither was a secret on a home LAN — 192.168.1.x is the most
+common consumer default there is — so this was decided on the grounds that the
+octets were never what those passages were about: every one of them makes the
+point "from the LAN address, i.e. *not* through the loopback exemption", which
+the placeholder states outright and a dotted quad only implies.
+
+Two deliberate exceptions. `backend/tests/test_auth.py` keeps literal
+addresses, because `is_loopback` and `same_origin` parse them and a placeholder
+is not an IP — they were changed to that file's existing generic fixture
+(`192.168.1.50`) instead, so nothing there is this machine. And the firewall
+section keeps `10.5.0.0/16` inside the `New-NetFirewallRule` commands: that is
+NordLynx's standard range rather than anything about this host, and it is a
+command meant to be pasted, which a placeholder would break.
 
 ---
 

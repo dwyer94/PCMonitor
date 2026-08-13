@@ -39,7 +39,7 @@ string gets logged. This docstring previously claimed uvicorn's access log was
 off here and therefore that this did not matter. **It was not off, and the
 token was going to the console in clear** —
 
-    INFO: 192.168.1.235:64726 - "WebSocket /ws?token=step6-…" [accepted]
+    INFO: <lan-ip>:64726 - "WebSocket /ws?token=step6-…" [accepted]
 
 — so ``__main__`` now installs a filter that redacts it. The alternative to a
 query parameter is not a header; it is a cookie, which brings CSRF with it.

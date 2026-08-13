@@ -1,6 +1,6 @@
 """mDNS advertisement, so the phone can use a name instead of an IP.
 
-``http://pcmonitor.local:8088/m`` rather than ``http://192.168.1.34:8088/m``.
+``http://pcmonitor.local:8088/m`` rather than ``http://<lan-ip>:8088/m``.
 That is not only convenience: this machine's address comes from DHCP, and a
 bookmark on a phone that silently starts pointing at whatever took the lease is
 worse than no bookmark. A name that the machine itself answers for cannot go

@@ -37,7 +37,7 @@ Verified against real hardware, not just assumed:
   [The grid](#the-grid)
 - **LAN access with token auth** — 25/25 auth tests, and the whole path forced
   over this machine's real address rather than a mock: loopback exempt,
-  `192.168.1.235` refused without a token, the WebSocket closed with 1008 on a
+  `<lan-ip>` refused without a token, the WebSocket closed with 1008 on a
   wrong one, and `pcmonitor.local` resolving from the published mDNS record.
   See [Getting a phone on it](#getting-a-phone-on-it)
 - **`/m` phone route** — 10/10 channel-list tests. A stacked list with its own
@@ -911,28 +911,28 @@ is allowed — that is not a browser, so not this threat, and refusing it would
 break `curl`, the ws probe and the Electron shell for nothing.
 
 Demonstrated from a real browser rather than argued: a page on
-`http://127.0.0.1:8088` opening `ws://192.168.1.235:8088/ws` — the same server
+`http://127.0.0.1:8088` opening `ws://<lan-ip>:8088/ws` — the same server
 by another name, and no token needed on loopback — got no data, and the backend
 logged `refused a cross-origin socket from 'http://127.0.0.1:8088' (host
-'192.168.1.235:8088')`. The browser sees 1006 rather than 1008, because the
+'<lan-ip>:8088')`. The browser sees 1006 rather than 1008, because the
 close happens before the handshake completes; a page that is not our client is
 owed no diagnostics. The dashboard, `/m` and the Vite dev proxy on 5173 all
 still connect normally.
 
 ### Proof, on this machine's real address
 
-Everything below was run against `192.168.1.235`, not a mock, so none of it went
+Everything below was run against `<lan-ip>`, not a mock, so none of it went
 through the loopback exemption:
 
 | Check | Result |
 |---|---|
 | `GET /api/health` from `127.0.0.1` | 200, no token sent |
-| `GET /api/health` from `192.168.1.235`, no token | 401 with `WWW-Authenticate` |
+| `GET /api/health` from `<lan-ip>`, no token | 401 with `WWW-Authenticate` |
 | …with a wrong token | 401 |
 | …with the right token | 200 |
 | `GET /api/health` via `http://pcmonitor.local:8088` | 200 — the published mDNS record resolves |
 | `GET /m` from the LAN, no token | 200 — the page loads so the token can be typed |
-| `ws://192.168.1.235:8088/ws`, no token or a wrong one | `{"error":"unauthorized"}` then close **1008** |
+| `ws://<lan-ip>:8088/ws`, no token or a wrong one | `{"error":"unauthorized"}` then close **1008** |
 | …with the token in the query | snapshot of 261 sensors, then frames |
 | narrowing to 3 sensors | 3 keys per frame, snapshot still full-width |
 | a browser page opening a socket cross-origin | refused before the handshake, no data, logged with both headers |
@@ -973,7 +973,7 @@ New-NetFirewallRule -DisplayName "PCMonitor block NordVPN" -Direction Inbound -A
 
 That form is scoped to the *interface*, so it survives NordVPN handing out a
 different address. If you would rather pin the subnet — this machine currently
-gets `10.5.0.2/16` — use this instead, and remember it needs revisiting if that
+gets `<vpn-ip>/16` — use this instead, and remember it needs revisiting if that
 range ever changes:
 
 ```bash
@@ -996,13 +996,13 @@ Two things about verifying this, both of which cost time to learn the hard way:
   Get-NetFirewallRule -DisplayName 'PCMonitor*' | ForEach-Object { $_ | Get-NetFirewallInterfaceFilter }
   ```
 
-- **You cannot test the block from this machine.** Connecting to `10.5.0.2`
+- **You cannot test the block from this machine.** Connecting to `<vpn-ip>`
   from here is a connection to one's own address, which Windows delivers via
   the loopback shortcut, and WFP exempts loopback from filtering entirely — so
   it answers 200 whether or not the rule works. The test cannot fail, which
   makes a pass meaningless. Proving it needs a second host inside the tunnel.
   What *is* verifiable from here is that the block has not disturbed anything
-  else: `192.168.1.235`, `pcmonitor.local` and `127.0.0.1` all still answer 200
+  else: `<lan-ip>`, `pcmonitor.local` and `127.0.0.1` all still answer 200
   with the block rule in place.
 
 Note the block is program-scoped to `Any`, so it also covers any *other*

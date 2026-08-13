@@ -771,7 +771,7 @@ tachometers. The backend needs no elevation.
   Ethernet, NordLynx and Tailscale — so "Private only" is not "my house only".
 - **A firewall rule cannot be checked from a host to its own address.** Windows
   delivers traffic addressed to a local IP through the loopback shortcut, and
-  WFP exempts loopback from filtering — so `curl http://10.5.0.2:8088` answers
+  WFP exempts loopback from filtering — so `curl http://<vpn-ip>:8088` answers
   200 whether or not a rule blocks that adapter. The test cannot fail, which
   makes passing it worthless. Verifying a block needs a second host on the far
   side; what *can* be verified locally is that the block has not disturbed the
