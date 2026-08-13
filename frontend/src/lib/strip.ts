@@ -2,7 +2,7 @@ import type { SensorMeta, Unit } from "../api/types";
 // The extension is load-bearing: `tests/test_strip.ts` is run by plain Node,
 // which strips types but performs no extension rewriting, so a *value* import
 // between two files under `src` has to name the file. See the note in
-// CLAUDE.md — `./sensors.js` fails here too.
+// docs/traps.md — `./sensors.js` fails here too.
 import { groupByHardware } from "./sensors.ts";
 
 /** The strip chart: what it carries, and what a height on it means.
@@ -38,7 +38,7 @@ import { groupByHardware } from "./sensors.ts";
  * is deliberate: a fan that has read a constant 0 RPM for the whole
  * classification window is dropped from the strip. That is *not* a hole in the
  * fan alarm — the fan alarm is a backend rule evaluated against the live frame
- * (see the static/threshold note in CLAUDE.md), and this is an ambient trend
+ * (see the static/threshold note in docs/traps.md), and this is an ambient trend
  * display with no alarm in it. A fan that *stops* while the strip is watching
  * has changed, is therefore not static, and draws the cliff.
  *

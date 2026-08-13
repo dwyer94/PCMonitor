@@ -4,7 +4,10 @@ Self-hosted hardware telemetry: live dashboard, phone access over the LAN, and
 a persisted history so an unexplained shutdown leaves evidence behind.
 
 See [hw-dashboard-brief.md](hw-dashboard-brief.md) for the full design and
-[CLAUDE.md](CLAUDE.md) for a code-level orientation.
+[CLAUDE.md](CLAUDE.md) for a code-level orientation. Behind that orientation:
+[docs/code-map.md](docs/code-map.md) annotates every file,
+[docs/decisions.md](docs/decisions.md) holds the argument behind each one, and
+[docs/traps.md](docs/traps.md) records what has already gone wrong.
 
 ## Status: all nine steps complete
 

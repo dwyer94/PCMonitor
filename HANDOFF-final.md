@@ -25,7 +25,7 @@ cd backend && .venv/Scripts/python.exe -m pcmonitor
 
 That is also the first two TODO lines: **LHM should start with Windows**, and
 **the backend should start with Windows**. Neither should run elevated except
-LHM, which must (see the traps in CLAUDE.md — without elevation it silently
+LHM, which must (see [docs/traps.md](docs/traps.md) — without elevation it silently
 omits CPU temperatures and fan tachometers, which is most of what the strip
 chart and half the alert rules are built on). The intended shape is a scheduled
 task per service rather than a Startup-folder shortcut, because the LHM one has
@@ -109,7 +109,7 @@ These are in the brief under *Open decisions* and none of them blocks anything:
 Read [CLAUDE.md](CLAUDE.md), then [hw-dashboard-brief.md](hw-dashboard-brief.md).
 The two things that will save the most time:
 
-- **The traps section of CLAUDE.md is not boilerplate.** Every entry cost a
+- **[docs/traps.md](docs/traps.md) is not boilerplate.** Every entry cost a
   session or most of one. The elevation check that passed whatever was true, the
   always-on-top refusal that only happens under a fullscreen game, and the
   separator that rendered as a space are the three that were hardest to see.
