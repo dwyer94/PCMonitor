@@ -1,0 +1,20 @@
+{
+  "name": "pcmonitor-shell",
+  "productName": "PCMonitor",
+  "version": "0.7.0",
+  "private": true,
+  "description": "Desktop shell for PCMonitor. A thin client: window behaviour and nothing else.",
+  "author": "PCMonitor",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "selftest": "electron . --selftest",
+    "test": "node tests/test_geometry.js && node tests/test_health.js && node tests/test_notifications.js && node tests/test_elevation.js && node tests/test_pin.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}

@@ -1,0 +1,123 @@
+/* The token screen.
+ *
+ * Shown on a phone, at arm's length, usually once. It is the only screen in
+ * this application that asks for something rather than reporting something, so
+ * it is also the only one with a primary button — and even that is a filled
+ * rectangle in the text colour rather than an accent, because the palette's
+ * two colours mean "wrong" and this is not.
+ */
+
+.gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px max(16px, env(safe-area-inset-left)) 24px max(16px, env(safe-area-inset-right));
+  background: var(--ground);
+}
+
+.gate-panel {
+  width: min(420px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  padding: 20px 18px;
+}
+
+.gate-eyebrow {
+  margin: 0 0 10px;
+  color: var(--dimmer);
+}
+
+.gate-head {
+  margin: 0 0 8px;
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.gate-body {
+  margin: 0 0 18px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.gate-field {
+  display: grid;
+  gap: 6px;
+}
+.gate-field input {
+  width: 100%;
+  padding: 11px 10px;
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  color: var(--text);
+  /* 16px exactly, and not one pixel less. Below 16px iOS Safari zooms the
+   * viewport on focus and does not zoom back out, which leaves the operator
+   * on a magnified page fighting to find the button they were about to press. */
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+.gate-field input:focus {
+  outline: none;
+  border-color: var(--dimmer);
+}
+
+.gate-error {
+  margin: 10px 0 0;
+  color: var(--critical);
+  font-size: 13px;
+}
+
+.gate-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.gate-go {
+  flex: 1;
+  /* 44px, the smallest target a thumb hits reliably. */
+  min-height: 44px;
+  background: var(--text);
+  color: var(--ground);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.gate-go:disabled {
+  background: var(--rule);
+  color: var(--dim);
+  cursor: default;
+}
+
+.gate-clear {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.gate-hint {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+  color: var(--dimmer);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.gate-hint code {
+  font-family: var(--font-num);
+  color: var(--dim);
+}

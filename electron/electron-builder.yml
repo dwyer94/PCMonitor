@@ -1,0 +1,92 @@
+# How the shell is packaged, and every non-default here is a decision.
+#
+# The governing constraint is the one the brief states twice and CLAUDE.md
+# repeats: **the shell must never run elevated.** Prevention belongs in the
+# manifest and in the install location, not in a runtime check — a process
+# cannot drop its own elevation, so `elevation.js` can only ever audit what
+# this file decided. The two lines that do the work are `asInvoker` below and
+# `perMachine: false`.
+
+appId: com.pcmonitor.shell
+# **This must equal `app.setAppUserModelId()` in main.js.** NSIS stamps the
+# appId onto the Start-menu shortcut as its AppUserModelID, and Windows matches
+# a toast against the shortcut's id before it will show it. A mismatch does not
+# error: notifications are silently dropped, no window, no log line. That is the
+# single worst failure available in this file, and it is a copy-paste away.
+productName: PCMonitor
+copyright: PCMonitor
+
+directories:
+  output: dist
+  buildResources: build
+
+# An allowlist, not `**/*` minus exclusions. There is no runtime dependency in
+# this app — electron and electron-builder are both devDependencies — so the
+# whole shipping surface is the files below, and naming them means a stray
+# capture, scratch script or `.env` cannot be packaged by accident.
+#
+# `build/icon.png` is listed explicitly because `directories.buildResources` is
+# *not* packed into the app by default, and `main.js` reads that path at runtime
+# for the tray image. Verified after building with `asar list`, not assumed.
+files:
+  - main.js
+  - preload.js
+  - windows.js
+  - geometry.js
+  - health.js
+  - notifications.js
+  - store.js
+  - elevation.js
+  - config.js
+  - backend.js
+  - launcher.html
+  - launcher.css
+  - launcher.js
+  - build/icon.png
+  - package.json
+
+# `tests/` is deliberately absent from `files` above. The selftest is run with
+# `npm run selftest` from the checkout, against a real backend; shipping it
+# would put a script that opens windows and writes layouts inside the installed
+# app for no one to run.
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.png
+  # The manifest line. `asInvoker` means no elevation prompt exists to click and
+  # no shortcut can be set to "run as administrator" without being edited by
+  # hand. `highestAvailable` — the tempting default for a hardware tool — would
+  # elevate silently for an administrator account, which is this machine.
+  requestedExecutionLevel: asInvoker
+
+nsis:
+  # Installs under %LOCALAPPDATA%\Programs\PCMonitor. No UAC prompt at any point
+  # of the install, because nothing outside the user's own profile is written.
+  perMachine: false
+  # One-click, and therefore no directory chooser. That is the point rather than
+  # a simplification: an assisted installer that let someone pick
+  # `C:\Program Files\` would need elevation to honour the choice, which
+  # reintroduces exactly the prompt `perMachine: false` exists to remove.
+  oneClick: true
+  # The shortcut is not decoration — it is what carries the AppUserModelID that
+  # makes native notifications appear at all.
+  createStartMenuShortcut: true
+  createDesktopShortcut: true
+  shortcutName: PCMonitor
+  # Leaves %APPDATA%\PCMonitor\windows.json alone on uninstall. Window geometry
+  # is small, private to this machine, and the thing a reinstall most wants
+  # back; NSIS deleting it would make "repair by reinstalling" cost the
+  # operator their window positions. The layouts are on the backend and are not
+  # this installer's business either way.
+  deleteAppDataOnUninstall: false
+  artifactName: PCMonitor-Setup-${version}.${ext}
+
+# Nothing is published anywhere. This is a single-machine tool and there is no
+# update feed; saying so explicitly stops electron-builder inferring one from
+# a repository field later.
+publish: null

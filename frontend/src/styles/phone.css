@@ -1,0 +1,309 @@
+/* `/m` — the phone route.
+ *
+ * Not a shrunk dashboard. The brief rules out drag-and-resize on a 6" screen,
+ * so there is no grid here at all: a stacked list, one channel per row, with the
+ * number large enough to read at arm's length and the threshold colouring the
+ * whole row rather than a hairline someone has to hunt for.
+ *
+ * The palette rule still holds and matters more here, not less: nominal gets no
+ * accent. A phone glanced at in a dark room should be near-monochrome, so that
+ * a single amber row is unmistakable without being read.
+ */
+
+.m {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  /* env() rather than a fixed pad: the notch and the home indicator are where
+   * the top bar and the rate buttons would otherwise land. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+/* ------------------------------------------------------------------- bar */
+
+.m-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.m-bar-spacer {
+  flex: 1;
+}
+.m-age {
+  color: var(--dimmer);
+}
+
+.m-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* `live` is monochrome. The dev page had a green dot; that spends the one
+ * signal this palette has on the state that needs none. */
+.m-chip[data-state="disconnected"],
+.m-chip[data-state="frozen"],
+.m-chip[data-state="down"],
+.m-chip[data-state="unauthorized"] {
+  color: var(--critical);
+  border-color: var(--critical);
+}
+.m-chip[data-state="degraded"],
+.m-chip[data-stale] {
+  color: var(--warm);
+  border-color: var(--warm);
+}
+.m-chip-button {
+  /* Buttons want a thumb-sized target even where the chip beside them is a
+   * label and does not. */
+  min-height: 40px;
+  padding: 0 12px;
+}
+.m-chip-button[data-on] {
+  color: var(--text);
+  border-color: var(--dimmer);
+  background: var(--panel-lift);
+}
+
+/* ----------------------------------------------------------------- rows */
+
+.m-main {
+  flex: 1;
+}
+.m-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.m-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+.m-row-id {
+  flex: 1;
+  min-width: 0;
+}
+.m-row-name {
+  display: block;
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 15px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-row-hw {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-row-read {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: none;
+}
+.m-row-value {
+  font-size: 34px;
+  line-height: 1;
+  color: var(--text);
+}
+.m-row-value[data-absent] {
+  color: var(--dimmer);
+}
+.m-row-unit {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* Threshold colour, applied to the row rather than to an edge. The wash is
+ * faint on purpose: the row still has to be *readable*, and what carries the
+ * signal across a room is the change in the number's colour. */
+.m-row[data-level="warm"] {
+  background: var(--warm-wash);
+}
+.m-row[data-level="warm"] .m-row-value {
+  color: var(--warm);
+}
+.m-row[data-level="critical"] {
+  background: var(--critical-wash);
+}
+.m-row[data-level="critical"] .m-row-value {
+  color: var(--critical);
+}
+
+/* The backend's verdict, which is a different claim from the tile's own
+ * arithmetic against a limit — so it gets a different mark: a bar on the
+ * leading edge rather than a wash. */
+.m-row[data-alert]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--warm);
+}
+.m-row[data-alert="critical"]::before {
+  background: var(--critical);
+}
+
+/* Stale suppresses threshold colour entirely — that is enforced in the
+ * component, which passes `nominal` — and says so with the same hatch the
+ * dashboard uses, so the two views do not describe one condition two ways. */
+.m-row[data-stale] .m-row-value,
+.m-row[data-missing] .m-row-value {
+  color: var(--dim);
+}
+.m-row[data-stale]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 7px,
+    rgba(107, 120, 133, 0.09) 7px 8px
+  );
+}
+
+.m-row-tools {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.m-tool {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+  font-size: 15px;
+  line-height: 1;
+}
+.m-tool:disabled {
+  opacity: 0.3;
+}
+.m-tool-x {
+  color: var(--dim);
+}
+
+/* --------------------------------------------------------------- alerts */
+
+.m-alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.m-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+  border-left: 3px solid var(--warm);
+  background: var(--warm-wash);
+  font-size: 13px;
+}
+.m-alert[data-severity="critical"] {
+  border-left-color: var(--critical);
+  background: var(--critical-wash);
+}
+.m-alert-name {
+  flex: none;
+  color: var(--text);
+}
+.m-alert-body {
+  flex: 1;
+  color: var(--text);
+  opacity: 0.85;
+}
+
+/* -------------------------------------------------------- empty + foot */
+
+.m-empty {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  padding: 48px 16px;
+  color: var(--dimmer);
+}
+
+.m-add {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--rule);
+  color: var(--text);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.m-add:disabled {
+  color: var(--dimmer);
+  cursor: default;
+}
+
+.m-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  background: var(--panel);
+}
+.m-rate {
+  color: var(--dimmer);
+}
+
+/* ------------------------------------------------- shared picker, small */
+/*
+ * `/m` reuses the dashboard's sensor picker rather than growing a second one:
+ * searching 261 sensors by term is the hard part and it is already solved.
+ * What a phone needs is bigger targets and a search field iOS will not zoom.
+ */
+@media (max-width: 640px) {
+  .picker-search input {
+    /* Below 16px, iOS Safari zooms on focus and never zooms back. */
+    font-size: 16px;
+    padding: 10px;
+  }
+  .picker-row {
+    min-height: 44px;
+  }
+  .picker-toggle input {
+    width: 18px;
+    height: 18px;
+  }
+  .banner {
+    padding: 8px 12px 8px 20px;
+  }
+}

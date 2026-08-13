@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "useDefineForClassFields": true,
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    // Permitted, not required, and only one pair of imports uses it — the two
+    // stacked views reaching for the codec they share in `lib/stack.ts`.
+    //
+    // The tests here are plain Node scripts with no framework, which means
+    // Node loads the real source files and strips the types itself. Node's ESM
+    // resolver needs a complete specifier: `./stack.ts` resolves, extensionless
+    // does not, and `./stack.js` does not either (measured — Node performs no
+    // extension rewriting). Any *value* import between two files under `src`
+    // that a test loads therefore has to carry `.ts`, or the test cannot run at
+    // all. Type-only imports are erased before Node sees them, which is why
+    // every other import in `src` has never needed this.
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src", "vite.config.ts"]
+}

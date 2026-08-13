@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0B0E11" />
+    <title>PCMonitor</title>
+
+    <!--
+      Home-screen install for /m.
+
+      No service worker, and that is not an omission. Chrome's install prompt
+      requires a secure context, and this is served over plain HTTP on a LAN —
+      so a service worker could not register here even if one existed, and one
+      written for a dashboard whose entire value is being *current* would be a
+      cache in front of live telemetry. What the manifest still buys is iOS
+      Safari's "Add to Home Screen", which needs no secure context and does
+      honour every tag below: name, icon, standalone display and the dark
+      status bar. See the README for what that does and does not give you.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="PCMonitor" />
+    <!-- black-translucent so the page paints under the status bar; the phone
+         route already pads itself with env(safe-area-inset-*). -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

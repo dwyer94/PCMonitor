@@ -1,0 +1,9 @@
+Ensure no secrets are commited to git and get the whole app tracked in git
+Clean up CLAUDE.md. Move things to README or other documents if needed, but CLAUDE.md should only be about 200 ish lines
+Ensure that LHM starts up automatically (maybe with app)
+Make sure app starts up automatically on bootup
+Resolve which of Temperature #1–#5 is inlet air and set PCMON_AMBIENT_SENSOR_KEY. The strip chart is now a decent instrument for it: put the machine under sustained load and watch which of the five traces moves last and least.
+
+
+
+Run electron/dist/PCMonitor-Setup-0.7.0.exe once. The login item is the only code path never exercised, because it's deliberately refused while unpackaged.

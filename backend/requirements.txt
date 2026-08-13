@@ -1,0 +1,13 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+httpx>=0.27
+pydantic>=2.9
+pydantic-settings>=2.5
+nvidia-ml-py>=12.560
+# Process snapshot on alert (CPU side; NVML covers the GPU). Prebuilt abi3
+# wheel, no toolchain, no elevation. See the README for why not ctypes.
+psutil>=7.0
+# mDNS, so the phone can bookmark pcmonitor.local instead of a DHCP address.
+# Optional at runtime: mdns.py treats an ImportError as "no hostname", never as
+# a reason not to start.
+zeroconf>=0.132

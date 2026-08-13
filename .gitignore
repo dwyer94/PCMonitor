@@ -1,0 +1,36 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+backend/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# The real database is `history.db`, which `*.sqlite` does not match — it is
+# only excluded today by `backend/data/`. Scratch copies live outside that
+# directory by design: the verification workflow is `VACUUM INTO` a snapshot
+# and point a second backend at it, and that snapshot is a full copy of the
+# machine's recorded history.
+*.db
+*.db-wal
+*.db-shm
+
+*.jsonl
+node_modules/
+dist/
+.vite/
+LibreHardwareMonitor/
+
+# Per-machine Claude Code permissions: absolute paths, this LAN's addresses,
+# and dead verification tokens. `.claude/launch.json` is shared project config
+# and stays tracked.
+.claude/settings.local.json
+
+# Deliberately NOT `build/`. `electron/build/icon.png` is source: electron-
+# builder mints the .ico from it and `buildResources` is not packed, which is
+# why the icon is named in the `files` allowlist. A `build/` line here would
+# drop it silently, and a fresh clone would build a shell with no tray icon —
+# and it could not be rescued with a negation, because git cannot re-include a
+# file whose parent directory is excluded. Build *output* is `dist/`, above.

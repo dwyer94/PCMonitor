@@ -1,0 +1,143 @@
+/* Design tokens.
+ *
+ * The palette is fixed by hw-dashboard-brief.md and the rule that gives it
+ * meaning is: nominal gets no accent at all. Colour in this UI is a claim that
+ * something is wrong, so a healthy dashboard is near-monochrome and a single
+ * amber tile is legible from across a dim room. That is why there is no
+ * "success green" here — the throwaway dev page had one, and it was wrong.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --ground: #0b0e11;
+  --panel: #151a20;
+  --rule: #242b33;
+  --text: #d8dee4;
+  --dim: #6b7885;
+  --warm: #e8a33d;
+  --critical: #d64545;
+
+  /* Monochrome steps derived from the above. Nothing here introduces a hue. */
+  --rule-soft: #1b212a;
+  --dimmer: #47525e;
+  --panel-lift: #1a2028;
+  --trace: #7e8b99;
+
+  --warm-wash: rgba(232, 163, 61, 0.09);
+  --critical-wash: rgba(214, 69, 69, 0.11);
+  --warm-trace: #e8a33d;
+  --critical-trace: #d64545;
+
+  /* Type.
+   *
+   * Labels want a condensed grotesque. Bahnschrift is the DIN-derived variable
+   * face that ships with Windows 10+, which is both the right instrument-panel
+   * character and available with no webfont — this machine may be serving the
+   * dashboard to a phone on a LAN with no route to the internet.
+   *
+   * Numbers want tabular figures without exception. Cascadia Mono ships with
+   * Windows Terminal and Consolas is guaranteed; both are tabular by default,
+   * and font-variant-numeric pins it for anything that is not.
+   */
+  --font-label: "Bahnschrift", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
+  --font-num: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  --bar-h: 46px;
+  --gap: 1px;
+}
+
+/* Instruments do not have rounded cards or drop shadows. Panels are boxes
+ * drawn with hairlines, and the grid gap is a rule rather than empty space. */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--font-label);
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+}
+
+/* A label in this UI is always a small, tracked, condensed capital. */
+.label {
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* Every numeric readout, without exception, is monospace with tabular
+ * figures. Decimal places come from the unit (see lib/format.ts), never from
+ * the current magnitude — a fan showing 841.0 then 1201 as it crosses a power
+ * of ten is the cheap digit jitter the brief calls out by name. */
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 1;
+  letter-spacing: -0.01em;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: var(--dimmer);
+  color: var(--text);
+}
+
+/* Scrollbars, kept in the instrument's palette rather than the OS's. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--rule);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--dimmer);
+  background-clip: padding-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -1,0 +1,338 @@
+/* `/mini` — the compact always-on-top readout.
+ *
+ * The third and last of the three views, and the one whose whole argument is
+ * density. The dashboard is a wall of instruments on a second monitor; `/m` is
+ * six numbers big enough to read at arm's length; this is the handful worth
+ * keeping on top of everything else, in a window small enough that keeping it
+ * there costs nothing.
+ *
+ * So a row is two lines — a tracked label and a number — and nothing else. No
+ * hardware line, no channel number, no controls until the edit toggle asks for
+ * them. The palette rule holds exactly as it does elsewhere and matters more at
+ * this size: nominal gets no accent, so a single amber cell in a pinned corner
+ * window is unmistakable without being read.
+ */
+
+.mini {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------- bar */
+
+.mini-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+/* The frameless window has no titlebar of its own, so the bar is the grab
+ * handle. `drag` swallows pointer events wholesale — every control has to opt
+ * back out, or the buttons sitting in it stop being clickable. */
+.mini-bar[data-drag] {
+  -webkit-app-region: drag;
+}
+.mini-bar[data-drag] button,
+.mini-bar[data-drag] input {
+  -webkit-app-region: no-drag;
+}
+
+.mini-spacer {
+  flex: 1;
+}
+.mini-age {
+  color: var(--dimmer);
+  font-size: 9px;
+}
+
+.mini-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* `live` is monochrome, here as everywhere. Colour is a claim that something
+ * is wrong, and a window this small has no room to spend it on good news. */
+.mini-chip[data-state="disconnected"],
+.mini-chip[data-state="frozen"],
+.mini-chip[data-state="down"],
+.mini-chip[data-state="unauthorized"] {
+  color: var(--critical);
+  border-color: var(--critical);
+}
+.mini-chip[data-state="degraded"],
+.mini-chip[data-stale] {
+  color: var(--warm);
+  border-color: var(--warm);
+}
+.mini-button:hover {
+  color: var(--text);
+  border-color: var(--dimmer);
+}
+.mini-button[data-on] {
+  color: var(--text);
+  border-color: var(--dimmer);
+  background: var(--panel-lift);
+}
+
+/* ------------------------------------------------------------------ grid */
+
+.mini-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Auto-fill rather than a fixed column count: this window is resized by hand
+ * to whatever corner it is being tucked into, and the same eight channels
+ * should read as one column when it is narrow and three when it is wide. That
+ * is a flow, not a placement — nothing here touches `lib/grid.ts`, which exists
+ * to honour saved rectangles the dashboard authored. */
+.mini-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: var(--gap);
+  background: var(--rule-soft);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.mini-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px 6px;
+  background: var(--panel);
+  min-width: 0;
+}
+.mini-cell-name {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Present only where the name alone is ambiguous, and dimmer than it: it is
+   there to separate two rows that would otherwise read alike, not to be part
+   of the name. */
+.mini-cell-type {
+  color: var(--dimmer);
+}
+.mini-cell-read {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+}
+.mini-cell-value {
+  font-size: 22px;
+  line-height: 1.05;
+  color: var(--text);
+}
+.mini-cell-value[data-absent] {
+  color: var(--dimmer);
+}
+.mini-cell-unit {
+  font-size: 9px;
+  color: var(--dim);
+}
+
+/* Threshold colour reaches the number, and only a wash reaches the cell. At
+ * this size a fully washed cell would be a coloured block with text on it
+ * rather than a reading that has changed colour. */
+.mini-cell[data-level="warm"] {
+  background: var(--warm-wash);
+}
+.mini-cell[data-level="warm"] .mini-cell-value {
+  color: var(--warm);
+}
+.mini-cell[data-level="critical"] {
+  background: var(--critical-wash);
+}
+.mini-cell[data-level="critical"] .mini-cell-value {
+  color: var(--critical);
+}
+
+/* The backend's own verdict, which is a different claim from arithmetic
+ * against a limit the operator set — so it gets a different mark. */
+.mini-cell[data-alert]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--warm);
+}
+.mini-cell[data-alert="critical"]::before {
+  background: var(--critical);
+}
+
+/* Stale suppresses threshold colour — enforced in the component, which passes
+ * `nominal` — and says so with the same hatch the other two views use. A
+ * frozen source serving 100 °C from four minutes ago must not paint a
+ * live-looking critical cell on a window pinned above everything else. */
+.mini-cell[data-stale] .mini-cell-value {
+  color: var(--dim);
+}
+.mini-cell[data-stale]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(-45deg, transparent 0 7px, rgba(107, 120, 133, 0.09) 7px 8px);
+}
+
+.mini-cell-tools {
+  display: flex;
+  gap: 2px;
+  margin-top: 2px;
+}
+.mini-tool {
+  width: 20px;
+  height: 18px;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1;
+}
+.mini-tool:disabled {
+  opacity: 0.3;
+}
+
+/* ---------------------------------------------------------------- alerts */
+
+.mini-alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: none;
+}
+.mini-alert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule);
+  border-left: 2px solid var(--warm);
+  background: var(--warm-wash);
+  font-size: 11px;
+}
+.mini-alert[data-severity="critical"] {
+  border-left-color: var(--critical);
+  background: var(--critical-wash);
+}
+.mini-alert-body {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  opacity: 0.9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------- empty + foot */
+
+.mini-empty {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 24px 12px;
+  color: var(--dimmer);
+  text-align: center;
+}
+
+.mini-add {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  color: var(--text);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.mini-add:disabled {
+  color: var(--dimmer);
+  cursor: default;
+}
+
+.mini-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  flex-wrap: wrap;
+  padding: 5px 6px;
+  border-top: 1px solid var(--rule);
+  background: var(--panel);
+}
+.mini-rate {
+  font-size: 9px;
+  color: var(--dimmer);
+}
+.mini-opacity {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  color: var(--dimmer);
+}
+.mini-opacity input {
+  width: 68px;
+  accent-color: var(--dimmer);
+}
+
+/* --------------------------------------------------- shared banner, small */
+/*
+ * The banners are the dashboard's, unshortened. What changes here is the size
+ * they are set at and the fact that a long detail is clipped to three lines
+ * with the window scrolling to the rest — not the wording, which is the part
+ * that has been argued over and is the same claim on every view.
+ */
+.mini .banner {
+  padding: 5px 8px 5px 18px;
+  font-size: 10px;
+  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.mini .banner-hatch {
+  width: 10px;
+}
+.mini .banner-detail {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* The picker is the dashboard's too, and needs nothing here to work: it is
+ * already `width: min(440px, 100vw)`, so it fills a window narrower than that
+ * on its own. All it wants at this height is a shorter header, because
+ * `--bar-h` was sized for a 46px dashboard bar and this window may be 260px
+ * tall in total. */
+.mini .picker-head {
+  height: 32px;
+}

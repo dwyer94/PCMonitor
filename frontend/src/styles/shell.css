@@ -1,0 +1,105 @@
+/* Chrome that exists only inside the Electron shell.
+ *
+ * Nothing in this file applies in a browser tab: `App` renders `TitleBar` only
+ * when the preload bridge is present, and the bridge is absent everywhere else.
+ * That is the same rule the rest of the app follows — the three routes are
+ * ordinary web pages that a shell happens to host, not an app that degrades
+ * into web pages.
+ *
+ * The bar is 26px and near-silent. This window is meant to run fullscreen on a
+ * second monitor; chrome above a dashboard is chrome instead of a dashboard.
+ */
+
+/* `.app` is a three-row grid — bar, banners, deck. The titlebar adds a fourth
+ * in front of them, and it is declared here rather than in `app.css` so that a
+ * browser tab's grid is byte-for-byte the one three steps were verified
+ * against: the selector cannot match when `TitleBar` is not rendered. */
+.app:has(> .titlebar) {
+  grid-template-rows: auto auto auto 1fr;
+}
+
+.titlebar {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 26px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--ground);
+}
+
+/* `-webkit-app-region: drag` swallows pointer events for the whole element, so
+ * the region is a sibling of the controls rather than their parent. Nesting
+ * them inside it and opting each back out with `no-drag` also works, and is
+ * how `/mini`'s single-row bar does it — here there is a natural split. */
+.titlebar-drag {
+  -webkit-app-region: drag;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+}
+
+.titlebar-name {
+  color: var(--dim);
+  letter-spacing: 0.22em;
+}
+.titlebar-version {
+  color: var(--dimmer);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+/* The one thing on this bar allowed colour, because it is the one thing on it
+ * that means something is wrong. */
+.titlebar-warn {
+  color: var(--warm);
+  border: 1px solid var(--warm);
+  padding: 1px 6px;
+  font-size: 9px;
+}
+
+.titlebar-tools {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+}
+
+.titlebar-button {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  padding: 0 8px;
+  color: var(--dim);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.titlebar-button:hover {
+  color: var(--text);
+  background: var(--panel-lift);
+}
+
+/* Segoe MDL2 Assets is the icon face Windows itself draws these three glyphs
+ * with, and it is present on every Windows 10+ machine. Falling back to the
+ * label font would render the private-use codepoints as boxes, so the fallback
+ * is deliberately a font that has *nothing* at those codepoints either — there
+ * is no honest substitute, and each button carries an aria-label regardless. */
+.titlebar-glyph {
+  font-family: "Segoe MDL2 Assets", "Segoe Fluent Icons";
+  font-size: 10px;
+  letter-spacing: 0;
+}
+.titlebar-close:hover {
+  /* Windows' own convention, and the only place in this app where colour does
+   * not mean a fault. It is not a reading, it is a button, and matching what
+   * every other window on this desktop does is worth more here than the rule. */
+  color: #fff;
+  background: var(--critical);
+}

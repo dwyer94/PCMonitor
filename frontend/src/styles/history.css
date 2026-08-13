@@ -1,0 +1,631 @@
+/* `/history` — the post-mortem view.
+ *
+ * Same instrument face as the dashboard: hairlines, square corners, no colour
+ * until something has earned it. What is new here is the marker vocabulary,
+ * and it carries a requirement the rest of the app does not have — **a dirty
+ * shutdown and a clean reboot must not look alike**, and there are five gap
+ * classes to tell apart with three tones and no green.
+ *
+ * So tone is not the only signal: every marker class also has its own fill
+ * pattern, and the legend shows the same swatch. Two dim markers (clean restart
+ * and backend-not-recording) are distinguishable by their hatching alone, which
+ * is what a monochrome instrument has always done.
+ */
+
+.hist {
+  grid-template-rows: auto auto 1fr;
+}
+
+.hist-main {
+  overflow: auto;
+  padding: 0 0 24px;
+}
+
+.hist-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 220px;
+  color: var(--dimmer);
+}
+
+.hist-note {
+  margin: 10px 14px;
+  color: var(--dimmer);
+}
+
+/* While a fetch is in flight the picture is of the *previous* range. Dimming
+   it says so; leaving it bright would let a chart of last hour sit under a
+   header naming last Tuesday. */
+.hist-body[data-loading] {
+  opacity: 0.55;
+  transition: opacity 120ms;
+}
+
+/* ----------------------------------------------------------------- chart */
+
+.hchart {
+  padding: 8px 14px 0;
+}
+
+.hchart-plot {
+  position: relative;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.hchart-strip {
+  position: relative;
+  height: 16px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.hmark-tag {
+  position: absolute;
+  top: 1px;
+  transform: translateX(1px);
+  white-space: nowrap;
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dimmer);
+  pointer-events: none;
+}
+.hmark-tag[data-tone="warm"] {
+  color: var(--warm);
+}
+.hmark-tag[data-tone="critical"] {
+  color: var(--critical);
+}
+
+.hchart-lanes {
+  position: relative;
+}
+
+.hchart-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- markers */
+
+.hmark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-left: 1px solid var(--dimmer);
+  border-right: 1px solid var(--dimmer);
+}
+/* A gap of two seconds on a 30-day range is a hairline, and a hairline with
+   two borders reads as a two-pixel smudge. An instant marker gets one line. */
+.hmark[data-instant] {
+  border-right: none;
+}
+.hmark[data-tone="warm"] {
+  border-color: var(--warm);
+}
+.hmark[data-tone="critical"] {
+  border-color: var(--critical);
+}
+
+/* The five gap classes and the alert span, each with its own weave. Dense and
+   red is the crash; the two unremarkable ones are quiet hairlines that differ
+   in direction. */
+.hmark[data-pattern="dirty"] {
+  background: repeating-linear-gradient(45deg, var(--critical) 0 2px, transparent 2px 6px);
+  opacity: 0.55;
+}
+.hmark[data-pattern="unknown"] {
+  background: repeating-linear-gradient(45deg, var(--warm) 0 1px, transparent 1px 9px);
+  opacity: 0.6;
+}
+.hmark[data-pattern="stall"] {
+  background: repeating-linear-gradient(-45deg, var(--warm) 0 1px, transparent 1px 5px);
+  opacity: 0.5;
+}
+.hmark[data-pattern="clean"] {
+  background: repeating-linear-gradient(to right, var(--dimmer) 0 1px, transparent 1px 7px);
+  opacity: 0.5;
+}
+.hmark[data-pattern="process"] {
+  background: repeating-linear-gradient(to bottom, var(--dimmer) 0 1px, transparent 1px 6px);
+  opacity: 0.45;
+}
+/* An alert is a wash rather than a weave: it is a verdict about a value, not a
+   hole in the record, and the two must not be confusable at a glance. */
+.hmark[data-pattern="alert"][data-tone="critical"] {
+  background: var(--critical-wash);
+}
+.hmark[data-pattern="alert"][data-tone="warm"] {
+  background: var(--warm-wash);
+}
+.hmark[data-pattern="alert"][data-tone="dim"] {
+  background: rgba(107, 120, 133, 0.08);
+}
+
+.hcursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text);
+  opacity: 0.5;
+}
+.hselect {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(107, 120, 133, 0.16);
+  border-left: 1px solid var(--text);
+  border-right: 1px solid var(--text);
+}
+
+/* ------------------------------------------------------------------ lanes */
+
+.hlane {
+  border-top: 1px solid var(--rule);
+  background: var(--panel);
+}
+.hlane:last-of-type {
+  border-bottom: 1px solid var(--rule);
+}
+
+.hlane-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px 4px;
+  min-height: 22px;
+}
+.hlane-ch {
+  color: var(--dimmer);
+  letter-spacing: 0.18em;
+  flex: none;
+}
+.hlane-name {
+  font-size: 12.5px;
+  font-stretch: 87.5%;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+  max-width: 30ch;
+}
+.hlane-type {
+  color: var(--dimmer);
+  flex: none;
+}
+.hlane-hw {
+  color: var(--dimmer);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 26ch;
+}
+.hlane-flag {
+  color: var(--dimmer);
+  border: 1px solid var(--rule);
+  padding: 1px 4px;
+  flex: none;
+}
+.hlane-flag-warm {
+  color: var(--warm);
+  border-color: var(--warm);
+}
+.hlane-span {
+  color: var(--dimmer);
+  margin-left: auto;
+  white-space: nowrap;
+}
+.hlane-span .num {
+  color: var(--dim);
+  font-size: 11px;
+}
+.hlane-read {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  min-width: 92px;
+  justify-content: flex-end;
+}
+.hlane-value {
+  font-size: 18px;
+  color: var(--text);
+}
+.hlane-value[data-absent] {
+  color: var(--dimmer);
+}
+.hlane[data-level="warm"] .hlane-value {
+  color: var(--warm);
+}
+.hlane[data-level="critical"] .hlane-value {
+  color: var(--critical);
+}
+.hlane-unit {
+  color: var(--dim);
+}
+.hlane-tools {
+  display: flex;
+  gap: 3px;
+  flex: none;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.hlane:hover .hlane-tools,
+.hlane:focus-within .hlane-tools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .hlane-tools {
+    opacity: 1;
+  }
+}
+
+/* A fixed height per lane, so adding a channel does not resize the ones above
+   it and the eye keeps its place between reloads. Same reasoning as the grid's
+   row unit, one dimension instead of two. */
+.hlane-plot {
+  position: relative;
+  height: 92px;
+  border-top: 1px solid var(--rule-soft);
+}
+/* Absolute for the reason the sparkline is: an inline SVG carries an intrinsic
+   size from its viewBox, and a percentage height against a parent with no
+   definite height resolves to its own width. */
+.hlane-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.hlane-scale {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1px 3px 1px 6px;
+  font-size: 9px;
+  color: var(--dimmer);
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--panel) 45%);
+}
+.hlane-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dimmer);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------- axis */
+
+.hchart-axis {
+  position: relative;
+  height: 22px;
+  margin-top: 2px;
+}
+.hchart-tick {
+  position: absolute;
+  top: 3px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: var(--dimmer);
+}
+.hchart-tick::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 1px;
+  height: 3px;
+  background: var(--rule);
+}
+.hchart-tick[data-day] {
+  color: var(--dim);
+}
+.hchart-cursor-label {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  padding: 1px 4px;
+  font-size: 10px;
+  white-space: nowrap;
+  background: var(--ground);
+  color: var(--text);
+  border: 1px solid var(--rule);
+}
+.hchart-hint {
+  margin: 4px 0 0;
+  color: var(--dimmer);
+}
+
+/* ----------------------------------------------------------------- legend */
+
+.hlegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  list-style: none;
+  margin: 12px 14px 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--rule);
+}
+.hlegend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.hlegend-swatch {
+  width: 20px;
+  height: 12px;
+  flex: none;
+  border-left: 1px solid var(--dimmer);
+  border-right: 1px solid var(--dimmer);
+}
+.hlegend-swatch[data-tone="warm"] {
+  border-color: var(--warm);
+}
+.hlegend-swatch[data-tone="critical"] {
+  border-color: var(--critical);
+}
+.hlegend-swatch[data-pattern="dirty"] {
+  background: repeating-linear-gradient(45deg, var(--critical) 0 2px, transparent 2px 6px);
+}
+.hlegend-swatch[data-pattern="unknown"] {
+  background: repeating-linear-gradient(45deg, var(--warm) 0 1px, transparent 1px 9px);
+}
+.hlegend-swatch[data-pattern="stall"] {
+  background: repeating-linear-gradient(-45deg, var(--warm) 0 1px, transparent 1px 5px);
+}
+.hlegend-swatch[data-pattern="clean"] {
+  background: repeating-linear-gradient(to right, var(--dimmer) 0 1px, transparent 1px 7px);
+}
+.hlegend-swatch[data-pattern="process"] {
+  background: repeating-linear-gradient(to bottom, var(--dimmer) 0 1px, transparent 1px 6px);
+}
+.hlegend-swatch[data-pattern="alert"][data-tone="critical"] {
+  background: var(--critical-wash);
+}
+.hlegend-swatch[data-pattern="alert"][data-tone="warm"] {
+  background: var(--warm-wash);
+}
+.hlegend-swatch[data-pattern="alert"][data-tone="dim"] {
+  background: rgba(107, 120, 133, 0.1);
+}
+.hlegend-label {
+  color: var(--text);
+  flex: none;
+}
+.hlegend-meaning {
+  color: var(--dimmer);
+}
+
+/* ----------------------------------------------------------------- events */
+
+.hevents {
+  list-style: none;
+  margin: 14px 14px 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+.hevent {
+  border-bottom: 1px solid var(--rule-soft);
+}
+.hevent-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 4px;
+}
+.hevent-mark {
+  width: 12px;
+  height: 10px;
+  flex: none;
+  align-self: center;
+  border-left: 1px solid var(--dimmer);
+  border-right: 1px solid var(--dimmer);
+}
+.hevent[data-tone="warm"] .hevent-mark {
+  border-color: var(--warm);
+}
+.hevent[data-tone="critical"] .hevent-mark {
+  border-color: var(--critical);
+}
+.hevent-mark[data-pattern="dirty"] {
+  background: repeating-linear-gradient(45deg, var(--critical) 0 2px, transparent 2px 6px);
+}
+.hevent-mark[data-pattern="unknown"] {
+  background: repeating-linear-gradient(45deg, var(--warm) 0 1px, transparent 1px 9px);
+}
+.hevent-mark[data-pattern="stall"] {
+  background: repeating-linear-gradient(-45deg, var(--warm) 0 1px, transparent 1px 5px);
+}
+.hevent-mark[data-pattern="clean"] {
+  background: repeating-linear-gradient(to right, var(--dimmer) 0 1px, transparent 1px 7px);
+}
+.hevent-mark[data-pattern="process"] {
+  background: repeating-linear-gradient(to bottom, var(--dimmer) 0 1px, transparent 1px 6px);
+}
+.hevent-kind {
+  flex: none;
+  min-width: 13ch;
+  color: var(--dim);
+}
+.hevent[data-tone="warm"] .hevent-kind {
+  color: var(--warm);
+}
+.hevent[data-tone="critical"] .hevent-kind {
+  color: var(--critical);
+}
+.hevent-time {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--dim);
+  border-bottom: 1px dotted var(--rule);
+}
+.hevent-time:hover {
+  color: var(--text);
+  border-bottom-color: var(--dimmer);
+}
+.hevent-dur {
+  flex: none;
+  min-width: 6ch;
+  color: var(--dimmer);
+}
+.hevent-msg {
+  font-size: 12px;
+  color: var(--dim);
+  flex: 1;
+  min-width: 0;
+}
+.hevent-row .chip-x {
+  margin-left: auto;
+  flex: none;
+}
+
+.hevent-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 4px 4px 12px 34px;
+  background: var(--ground);
+}
+.hevent-sensor {
+  width: 100%;
+  margin: 0;
+  color: var(--dim);
+}
+.hevent-procs ul {
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0;
+}
+.hevent-procs li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.hevent-proc-name {
+  min-width: 22ch;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hevent-proc-v {
+  min-width: 6ch;
+  text-align: right;
+  color: var(--text);
+}
+.hevent-proc-absent {
+  color: var(--dimmer);
+}
+
+/* The rest of the detail. Scalars as fields, anything with structure in it
+   still verbatim — see the argument in `EventFields`. */
+.hevent-fields {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hevent-dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 2px 18px;
+  margin: 0;
+}
+.hevent-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.hevent-field dt {
+  color: var(--dimmer);
+}
+.hevent-value {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.hevent-raw > .label {
+  margin: 0 0 2px;
+  color: var(--dimmer);
+}
+.hevent-json {
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--dimmer);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ----------------------------------------------------------------- narrow */
+
+/* The lane header runs out of room here, and the answer is to fold it rather
+   than to drop half of it. It used to hide the hardware name and the min/max
+   outright — which on a post-mortem means the one screen an operator is reading
+   at 2am silently stops telling them which of two identically-named sensors
+   they are looking at, and stops showing the extremes of the range they came to
+   see. Both are exactly what a narrow window is most likely to be: a phone.
+
+   The break is a zero-height flex item at `order: 9`. Everything with a higher
+   order lands below it, which is how the second row gets its contents in a
+   different sequence from the DOM's — the readout and the tools have to stay on
+   the first row and they come after the hardware name in the markup. */
+@media (max-width: 860px) {
+  .hlane-head {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  .hlane-head::after {
+    content: "";
+    flex-basis: 100%;
+    height: 0;
+    order: 9;
+  }
+  .hlane-hw {
+    order: 10;
+    max-width: none;
+    min-width: 0;
+  }
+  .hlane-span {
+    order: 11;
+    margin-left: auto;
+  }
+  .hlane-name {
+    max-width: 18ch;
+  }
+  .hevent-msg {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .hevent-detail {
+    padding-left: 12px;
+  }
+}

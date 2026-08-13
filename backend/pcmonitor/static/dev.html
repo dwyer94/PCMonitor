@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PCMonitor — live sensor feed</title>
+<style>
+  :root {
+    --ground: #0B0E11;
+    --panel: #151A20;
+    --rule: #242B33;
+    --text: #D8DEE4;
+    --dim: #6B7885;
+    --warm: #E8A33D;
+    --critical: #D64545;
+    --live: #4C8C6B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--text);
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 12px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--rule);
+  }
+  h1 {
+    margin: 0; font-size: 13px; font-weight: 600;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 3px 10px; border: 1px solid var(--rule); border-radius: 2px;
+    font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+  .state-live .dot { background: var(--live); }
+  .state-frozen .dot, .state-degraded .dot { background: var(--warm); }
+  .state-down .dot, .state-disconnected .dot { background: var(--critical); }
+  .state-frozen, .state-degraded { color: var(--warm); border-color: var(--warm); }
+  .state-down, .state-disconnected { color: var(--critical); border-color: var(--critical); }
+  .meta { color: var(--dim); font-size: 11px; letter-spacing: .06em; }
+  /* Alerts stack rather than replace each other: a reading is superseded by
+     the next one, an event is not. */
+  #alerts { border-bottom: 1px solid var(--rule); }
+  .alert-row {
+    padding: 6px 16px; font-size: 12px; border-left: 3px solid var(--dim);
+    border-bottom: 1px solid var(--rule); background: var(--panel);
+  }
+  .alert-warning { border-left-color: var(--warm); color: var(--warm); }
+  .alert-critical { border-left-color: var(--critical); color: var(--critical); }
+  .alert-info { border-left-color: var(--live); color: var(--dim); }
+  .num { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  input[type=search] {
+    margin-left: auto; min-width: 200px;
+    background: var(--ground); color: var(--text);
+    border: 1px solid var(--rule); border-radius: 2px; padding: 5px 9px; font: inherit;
+  }
+  input[type=search]:focus { outline: none; border-color: var(--dim); }
+
+  #banner {
+    display: none; padding: 10px 20px;
+    background: rgba(214, 69, 69, .12);
+    border-bottom: 1px solid var(--critical);
+    color: var(--critical); font-size: 12px;
+  }
+  #banner.show { display: block; }
+
+  main { padding: 16px 20px 60px; display: grid; gap: 18px;
+         grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); align-items: start; }
+  section { border: 1px solid var(--rule); background: var(--panel); }
+  section > h2 {
+    margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--rule);
+    font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--dim);
+    display: flex; justify-content: space-between; gap: 10px;
+  }
+  section > h2 span { color: #3D4650; letter-spacing: .06em; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 4px 12px; border-bottom: 1px solid rgba(36, 43, 51, .5); }
+  tr:last-child td { border-bottom: none; }
+  td.label { color: var(--dim); }
+  td.value { text-align: right; white-space: nowrap; }
+  td.unit { width: 42px; color: var(--dim); font-size: 11px; }
+  .warm td.value { color: var(--warm); }
+  .critical td.value { color: var(--critical); }
+  tr.stale td { opacity: .45; }
+  footer { position: fixed; bottom: 0; left: 0; right: 0;
+           padding: 6px 20px; background: var(--panel); border-top: 1px solid var(--rule);
+           color: var(--dim); font-size: 11px; display: flex; gap: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PCMonitor</h1>
+  <span class="pill state-disconnected" id="state"><span class="dot"></span><span id="state-text">connecting</span></span>
+  <span class="meta" id="source">—</span>
+  <input type="search" id="filter" placeholder="filter sensors" autocomplete="off">
+</header>
+
+<div id="banner"></div>
+<div id="alerts" style="display:none"></div>
+<main id="grid"></main>
+
+<footer>
+  <span>frame <span class="num" id="poll-count">0</span></span>
+  <span>age <span class="num" id="age">—</span></span>
+  <span>poll <span class="num" id="duration">—</span> ms</span>
+  <span><span class="num" id="sensor-count">0</span> sensors</span>
+</footer>
+
+<script>
+// Throwaway page: its only job is to prove the poll loop, parsing and
+// WebSocket fan-out work end to end. The real UI is the React app.
+const els = {
+  grid: document.getElementById('grid'),
+  state: document.getElementById('state'),
+  stateText: document.getElementById('state-text'),
+  source: document.getElementById('source'),
+  banner: document.getElementById('banner'),
+  alerts: document.getElementById('alerts'),
+  filter: document.getElementById('filter'),
+  pollCount: document.getElementById('poll-count'),
+  age: document.getElementById('age'),
+  duration: document.getElementById('duration'),
+  sensorCount: document.getElementById('sensor-count'),
+};
+
+// Provisional colour thresholds so the palette is visible. The real app makes
+// these per-tile and user-configured; nothing here is a hardcoded truth.
+const THRESHOLDS = { Temperature: [70, 85], Load: [80, 95] };
+
+let rows = new Map();      // key -> <tr>
+let lastFrameTs = null;
+let socket = null;
+let retry = 500;
+
+function classify(sensorType, value) {
+  const bounds = THRESHOLDS[sensorType];
+  if (!bounds || value === null) return '';
+  if (value >= bounds[1]) return 'critical';
+  if (value >= bounds[0]) return 'warm';
+  return '';
+}
+
+// Decimal places are a property of the unit, never of the current magnitude:
+// a fan reading 841.0 then 1201 as it crosses a power of ten is the digit
+// jitter the design brief specifically calls out.
+const DECIMALS = { 'RPM': 0, 'MHz': 0, '°C': 1, '%': 1, 'W': 1, 'GB': 2, 'MB': 0, 'V': 3, 'A': 2, 'x': 2 };
+
+function format(value, unit) {
+  if (value === null || value === undefined) return '—';
+  const places = DECIMALS[unit];
+  return value.toFixed(places === undefined ? 1 : places);
+}
+
+function setState(state) {
+  els.state.className = 'pill state-' + state;
+  els.stateText.textContent = state;
+}
+
+function showBanner(text) {
+  els.banner.textContent = text;
+  els.banner.classList.toggle('show', Boolean(text));
+}
+
+function render(sensors) {
+  els.grid.innerHTML = '';
+  rows = new Map();
+
+  const groups = new Map();
+  for (const s of sensors) {
+    if (!groups.has(s.hardware)) groups.set(s.hardware, []);
+    groups.get(s.hardware).push(s);
+  }
+
+  for (const [hardware, list] of groups) {
+    const section = document.createElement('section');
+    const h2 = document.createElement('h2');
+    h2.innerHTML = `<span class="name"></span><span>${list[0].hardware_type}</span>`;
+    h2.querySelector('.name').textContent = hardware;
+    section.appendChild(h2);
+
+    const table = document.createElement('table');
+    list.sort((a, b) => (a.sensor_type + a.sensor).localeCompare(b.sensor_type + b.sensor));
+    for (const s of list) {
+      const tr = document.createElement('tr');
+      tr.dataset.search = (hardware + ' ' + s.sensor + ' ' + s.sensor_type).toLowerCase();
+      tr.dataset.sensorType = s.sensor_type;
+      tr.dataset.unit = s.unit;
+      tr.innerHTML = '<td class="label"></td><td class="value num">—</td><td class="unit"></td>';
+      tr.children[0].textContent = `${s.sensor}  ·  ${s.sensor_type}`;
+      tr.children[2].textContent = s.unit;
+      table.appendChild(tr);
+      rows.set(s.key, tr);
+    }
+    section.appendChild(table);
+    els.grid.appendChild(section);
+  }
+
+  els.sensorCount.textContent = sensors.length;
+  applyFilter();
+  update(Object.fromEntries(sensors.map(s => [s.key, s.value])));
+}
+
+function update(values) {
+  for (const [key, value] of Object.entries(values)) {
+    const tr = rows.get(key);
+    if (!tr) continue;
+    tr.children[1].textContent = format(value, tr.dataset.unit);
+    const cls = classify(tr.dataset.sensorType, value);
+    tr.classList.toggle('warm', cls === 'warm');
+    tr.classList.toggle('critical', cls === 'critical');
+  }
+}
+
+function applyFilter() {
+  const needle = els.filter.value.trim().toLowerCase();
+  for (const tr of rows.values()) {
+    tr.style.display = !needle || tr.dataset.search.includes(needle) ? '' : 'none';
+  }
+  for (const section of els.grid.children) {
+    const visible = [...section.querySelectorAll('tr')].some(tr => tr.style.display !== 'none');
+    section.style.display = visible ? '' : 'none';
+  }
+}
+els.filter.addEventListener('input', applyFilter);
+
+function applyHealth(health) {
+  if (!health) return;
+  els.pollCount.textContent = health.poll_count;
+  els.duration.textContent = health.last_poll_duration_ms ?? '—';
+
+  const messages = [];
+  for (const source of Object.values(health.sources || {})) {
+    if (!source.ok && source.error) messages.push(`${source.name}: ${source.error}`);
+    if (source.frozen) messages.push(`${source.name} has returned identical data for ${source.identical_polls} polls — the source is frozen, these values are NOT current.`);
+    const diagnostic = source.diagnostic;
+    if (diagnostic && diagnostic.likely_not_elevated) messages.push(diagnostic.detail);
+  }
+  showBanner(messages.join('  |  '));
+}
+
+// Alerts arrive on their own queue and are events rather than samples, so they
+// accumulate here instead of overwriting each other the way a reading does.
+function showAlert(message) {
+  const alert = message.alert || {};
+  const row = document.createElement('div');
+  row.className = `alert-row alert-${alert.severity || 'warning'}`;
+  const when = new Date((message.ts || Date.now() / 1000) * 1000);
+  row.textContent =
+    `${when.toLocaleTimeString()}  ${message.event.toUpperCase()}  ` +
+    `${alert.rule_name || ''} — ${alert.message || ''}`;
+  els.alerts.prepend(row);
+  while (els.alerts.children.length > 12) els.alerts.lastChild.remove();
+  els.alerts.style.display = '';
+}
+
+function connect() {
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+  socket = new WebSocket(url);
+
+  socket.onopen = () => { retry = 500; setState('connecting'); };
+
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.type === 'snapshot') {
+      render(message.sensors);
+      setState(message.health.state);
+      applyHealth(message.health);
+      lastFrameTs = message.ts;
+    } else if (message.type === 'frame') {
+      update(message.values);
+      setState(message.state);
+      lastFrameTs = message.ts;
+    } else if (message.type === 'alert') {
+      showAlert(message);
+    }
+  };
+
+  const drop = () => {
+    setState('disconnected');
+    showBanner('Disconnected from the backend — the values below are stale.');
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 10000);
+  };
+  socket.onclose = drop;
+  socket.onerror = () => socket.close();
+}
+
+// Frame age is shown so a silently stalled feed is obvious even if the socket
+// still looks open.
+setInterval(() => {
+  if (lastFrameTs === null) return;
+  const age = Date.now() / 1000 - lastFrameTs;
+  els.age.textContent = age.toFixed(1) + 's';
+  els.age.style.color = age > 5 ? 'var(--critical)' : age > 2.5 ? 'var(--warm)' : '';
+}, 250);
+
+fetch('/api/health')
+  .then(r => r.json())
+  .then(h => { els.source.textContent = `source: ${h.source} · ${h.poll_interval}s`; })
+  .catch(() => {});
+
+connect();
+</script>
+</body>
+</html>

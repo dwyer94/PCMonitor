@@ -1,0 +1,1090 @@
+/* Layout and components.
+ *
+ * The reference is lab test equipment, not a SaaS dashboard: hairline rules
+ * instead of cards, square corners, no shadows, no gradients, and no colour
+ * anywhere until a reading has earned it. The grid gap is 1px over a rule-
+ * coloured backing, so the tiles read as one instrument face divided by
+ * scribed lines rather than as a scatter of floating panels.
+ */
+
+/* Bar, banners, deck, strip. The deck is the only one that flexes: the strip
+   is a fixed band across the bottom edge, and a strip chart whose height moved
+   with the window would draw the same drift at a different slope on every
+   screen.
+
+   **A column, not `grid-template-rows`, and the difference is not cosmetic.**
+   Explicit rows assign children to rows by *position*, and two of this app's
+   four children are conditional — `StatusBanner` renders nothing at all when
+   there is nothing to report, and `TitleBar` exists only inside the shell. So a
+   healthy dashboard in a browser tab has three children against four rows,
+   every child lands one row early, and the row that was supposed to flex ends
+   up empty at the bottom. That was already true before the strip existed; it
+   was invisible because the slack was ground-coloured and sat under a grid.
+   With a strip on the bottom edge it stops being invisible, because the strip
+   is no longer on the bottom edge. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.app > .bar,
+.app > .banners,
+.app > .titlebar,
+.app > .strip {
+  flex: none;
+}
+.app > .deck {
+  flex: 1;
+  /* Or the deck refuses to shrink below its content and pushes the strip off
+     the bottom instead of scrolling. */
+  min-height: 0;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: var(--bar-h);
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bar::-webkit-scrollbar {
+  display: none;
+}
+
+.bar-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+}
+.bar-mark {
+  font-stretch: 75%;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  color: var(--text);
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 4px 9px 4px 8px;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+}
+.state-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--dim);
+  flex: none;
+}
+.state-text {
+  color: inherit;
+}
+
+/* Live is monochrome on purpose. A green "all good" light would spend the
+   one signal this palette has on the state that needs no signal at all. */
+.state[data-state="live"] {
+  color: var(--text);
+  border-color: var(--dimmer);
+}
+.state[data-state="live"] .state-dot {
+  background: var(--text);
+}
+.state[data-state="connecting"],
+.state[data-state="starting"],
+.state[data-state="degraded"] {
+  color: var(--warm);
+  border-color: var(--warm);
+}
+.state[data-state="connecting"] .state-dot,
+.state[data-state="starting"] .state-dot,
+.state[data-state="degraded"] .state-dot {
+  background: var(--warm);
+}
+.state[data-state="frozen"],
+.state[data-state="disconnected"],
+.state[data-state="down"] {
+  color: var(--critical);
+  border-color: var(--critical);
+  background: var(--critical-wash);
+}
+.state[data-state="frozen"] .state-dot,
+.state[data-state="disconnected"] .state-dot,
+.state[data-state="down"] .state-dot {
+  background: var(--critical);
+  animation: blink 1.1s steps(2, end) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+
+.bar-stats {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 0;
+  flex: none;
+}
+.bar-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.bar-stat dt {
+  margin: 0;
+}
+.bar-stat-v {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.bar-stat-u {
+  margin-left: 3px;
+}
+.bar-stat[data-warn] .bar-stat-v {
+  color: var(--critical);
+}
+
+.bar-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+  flex: none;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.seg-label {
+  margin-right: 2px;
+}
+/* Shown only while a write is in flight. There is no "saved" state on screen:
+   that would be a success signal, and this palette does not have one. */
+.bar-saving {
+  color: var(--dimmer);
+}
+
+/* ------------------------------------------------------------------ chips */
+
+.chip {
+  padding: 3px 7px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--font-label);
+  font-stretch: 75%;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: color 120ms, border-color 120ms, background 120ms;
+}
+.chip:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--dimmer);
+}
+.chip:focus-visible {
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+}
+.chip:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.chip[data-on] {
+  color: var(--text);
+  border-color: var(--dimmer);
+  background: var(--panel-lift);
+}
+.chip-wide {
+  padding: 4px 10px;
+}
+/* A link that looks like a chip. `/history` is a real page, so the control
+   that opens it is an anchor and keeps middle-click and "open in new window". */
+a.chip {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.chip-x {
+  padding: 3px 6px;
+  font-size: 12px;
+  line-height: 1;
+}
+.chip .num {
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+/* --------------------------------------------------------------- banners */
+
+.banners {
+  display: flex;
+  flex-direction: column;
+}
+.banner {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 14px 8px 24px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12px;
+  overflow: hidden;
+}
+.banner-head {
+  color: inherit;
+  flex: none;
+}
+.banner-detail {
+  color: var(--text);
+  opacity: 0.85;
+}
+/* The hatch is a real instrumentation convention for "this signal is not
+   valid". It is what makes `frozen` impossible to mistake for health at a
+   glance from across the desk, which is the whole requirement. */
+.banner-hatch {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 14px;
+}
+.banner[data-tone="warm"] {
+  color: var(--warm);
+  background: var(--warm-wash);
+  border-bottom-color: var(--warm);
+}
+.banner[data-tone="warm"] .banner-hatch {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--warm) 0 2px,
+    transparent 2px 6px
+  );
+  opacity: 0.7;
+}
+.banner[data-tone="critical"] {
+  color: var(--critical);
+  background: var(--critical-wash);
+  border-bottom-color: var(--critical);
+}
+.banner[data-tone="critical"] .banner-hatch {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--critical) 0 2px,
+    transparent 2px 6px
+  );
+}
+
+/* ------------------------------------------------------------------ deck */
+
+.deck {
+  overflow: auto;
+  /* The 1px belongs to the scroll container rather than to the grid, so the
+     grid's border-box width *is* its content width. Two of the three ways this
+     component measures itself report the border box and one reports the content
+     box; with padding on the grid they would disagree by exactly this much and
+     the column count would flicker at the boundary. The room is still needed —
+     without it the outer tiles' outlines are clipped by the overflow. */
+  padding: 1px;
+}
+.deck-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 100%;
+  min-height: 240px;
+}
+
+/* A fixed column count with explicit placement, because a saved rectangle has
+   to mean something. `repeat(auto-fill, minmax(...))` cannot express one: the
+   column count changes with the viewport, so x=8 would land somewhere
+   different on every window size.
+
+   The scribed line between tiles used to be a rule-coloured background showing
+   through a 1px gap. That stops working the moment the grid is sparse — an
+   unoccupied cell would paint as a solid lighter block that reads as a blank
+   tile. So the line is now drawn by each tile outlining itself: two neighbours
+   both paint into the 1px gap they share and it comes out as one hairline,
+   while an empty cell stays ground. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr));
+  grid-auto-rows: var(--row-h, 40px);
+  gap: 1px;
+  background: var(--ground);
+  align-content: start;
+}
+/* Flow mode: below the width where the saved columns still mean anything, x
+   and y are given up and the tiles run in reading order. */
+.grid[data-flow] {
+  grid-auto-flow: row dense;
+}
+
+.cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  outline: 1px solid var(--rule);
+}
+.cell:focus-visible {
+  outline: 1px solid var(--text);
+  z-index: 3;
+}
+
+/* --------------------------------------------------------- edit affordances
+   Present only while the grid is in edit mode. A grab cursor on a dashboard
+   nobody is rearranging is decoration, and this palette does not spend
+   anything on decoration. */
+
+.grid[data-editing] .cell {
+  cursor: grab;
+  touch-action: none;
+}
+.cell[data-dragging] {
+  cursor: grabbing;
+  z-index: 2;
+  /* The one thing a drag genuinely has to show is which tile is in hand. A
+     hairline in the text colour, in a UI where colour means a fault, says it
+     without claiming anything is wrong. */
+  outline-color: var(--text);
+}
+
+/* Two hairlines in the corner, the way a scale's corner is marked. Not a
+   dotted grip texture: this has to say "the corner is the handle" and stop. */
+.cell-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 3;
+  background:
+    linear-gradient(to top left, transparent calc(50% - 0.5px), var(--dimmer) calc(50% - 0.5px), var(--dimmer) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to top left, transparent calc(72% - 0.5px), var(--dimmer) calc(72% - 0.5px), var(--dimmer) calc(72% + 0.5px), transparent calc(72% + 0.5px));
+}
+.cell:hover .cell-grip,
+.cell:focus-within .cell-grip {
+  background:
+    linear-gradient(to top left, transparent calc(50% - 0.5px), var(--text) calc(50% - 0.5px), var(--text) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to top left, transparent calc(72% - 0.5px), var(--text) calc(72% - 0.5px), var(--text) calc(72% + 0.5px), transparent calc(72% + 0.5px));
+}
+
+/* ------------------------------------------------------------------ tile */
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 9px 11px 7px;
+  background: var(--panel);
+  position: relative;
+  overflow: hidden;
+}
+
+.tile-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 14px;
+}
+.tile-ch {
+  color: var(--dimmer);
+  letter-spacing: 0.18em;
+}
+.tile-type {
+  color: var(--dimmer);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile-tools {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.tile:hover .tile-tools,
+.tile:focus-within .tile-tools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .tile-tools {
+    opacity: 1;
+  }
+}
+
+.tile-id {
+  margin-top: 6px;
+}
+.tile-name {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-stretch: 87.5%;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile-hw {
+  margin: 1px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-read {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+/* On a readout tile the number sinks to the bottom, which is what `margin-top:
+   auto` above does. On a trend tile it must not: an auto margin absorbs free
+   space *before* any flex item grows, so on a tall tile it would take every
+   spare pixel and leave the chart at its 66px minimum with a gulf above it. */
+.tile[data-mode="sparkline"] .tile-read {
+  margin-top: 0;
+}
+.tile-value {
+  font-size: clamp(26px, 2.6vw, 38px);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--text);
+  transition: color 160ms;
+}
+.tile[data-mode="sparkline"] .tile-value {
+  font-size: clamp(22px, 2vw, 30px);
+}
+.tile-value[data-absent] {
+  color: var(--dimmer);
+}
+.tile-unit {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+/* Colour is a claim. Only a live reading past a limit the operator set gets
+   to make it. */
+.tile[data-level="warm"] .tile-value {
+  color: var(--warm);
+}
+.tile[data-level="critical"] .tile-value {
+  color: var(--critical);
+}
+.tile[data-level="warm"]::after,
+.tile[data-level="critical"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid transparent;
+}
+.tile[data-level="warm"]::after {
+  border-color: rgba(232, 163, 61, 0.35);
+}
+.tile[data-level="critical"]::after {
+  border-color: var(--critical);
+  background: var(--critical-wash);
+}
+
+/* An alert is the backend's verdict, not this tile's arithmetic, so it is
+   marked differently: a bar on the leading edge that a threshold colour
+   cannot produce. */
+.tile[data-alert] {
+  box-shadow: inset 3px 0 0 var(--warm);
+}
+.tile[data-alert="critical"] {
+  box-shadow: inset 3px 0 0 var(--critical);
+}
+.tile[data-alert="info"] {
+  box-shadow: inset 3px 0 0 var(--dimmer);
+}
+
+.tile-foot {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-height: 12px;
+  margin-top: 5px;
+}
+.tile-flag {
+  color: var(--dimmer);
+}
+.tile-flag-missing {
+  color: var(--warm);
+}
+.tile-flag-alert {
+  color: var(--critical);
+  margin-left: auto;
+}
+
+/* Stale: the values stay — the last known state is worth more than a blank
+   tile — but they are visibly not current, and the hatch says so without
+   needing to be read. */
+.tile[data-stale] .tile-value,
+.tile[data-stale] .tile-unit {
+  color: var(--dimmer);
+}
+.tile[data-stale]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(107, 120, 133, 0.11) 0 1px,
+    transparent 1px 7px
+  );
+}
+.tile[data-missing] {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--panel) 0 6px,
+    var(--panel-lift) 6px 12px
+  );
+}
+
+/* -------------------------------------------------------------- limit box */
+
+.lim {
+  margin-top: 7px;
+  padding: 6px 7px;
+  border: 1px solid var(--rule);
+  background: var(--ground);
+}
+.lim-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lim-actions {
+  margin-top: 6px;
+  gap: 5px;
+}
+.lim-actions .label {
+  margin-right: auto;
+}
+.lim-field {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.lim-field input {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  color: var(--text);
+  font-size: 12px;
+}
+.lim-field input:focus {
+  outline: none;
+  border-color: var(--dimmer);
+}
+.lim-unit {
+  flex: none;
+}
+
+/* -------------------------------------------------------------- sparkline */
+
+/* `flex: 1` takes whatever the tile's fixed furniture leaves, so a taller tile
+   is a taller chart. The floor is the point below which a trace stops carrying
+   information rather than a preferred size — a tile deliberately shrunk past it
+   clips, which is the operator's call to make. */
+.spark {
+  position: relative;
+  flex: 1;
+  min-height: 44px;
+  margin-top: 7px;
+}
+/* Taken out of flow deliberately. An inline SVG carries an intrinsic size from
+   its viewBox, so `height: 100%` against a flex parent with no definite height
+   falls back to the 1:1 aspect ratio and the chart silently sizes itself to
+   its own width — which made every grid row 522px tall. Absolute positioning
+   removes it from intrinsic sizing, so the tile's height is what the CSS says
+   it is. */
+.spark-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.spark-grid {
+  stroke: var(--rule-soft);
+  stroke-width: 1;
+}
+.spark-limit {
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: 0.55;
+}
+.spark-limit-warm {
+  stroke: var(--warm);
+}
+.spark-limit-critical {
+  stroke: var(--critical);
+}
+.spark-trace {
+  fill: none;
+  stroke: var(--trace);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.spark-head {
+  fill: var(--text);
+}
+.spark[data-level="warm"] .spark-trace {
+  stroke: var(--warm-trace);
+}
+.spark[data-level="warm"] .spark-head {
+  fill: var(--warm-trace);
+}
+.spark[data-level="critical"] .spark-trace {
+  stroke: var(--critical-trace);
+}
+.spark[data-level="critical"] .spark-head {
+  fill: var(--critical-trace);
+}
+.spark[data-stale] .spark-trace {
+  stroke: var(--dimmer);
+}
+.spark[data-stale] .spark-head {
+  fill: var(--dimmer);
+}
+.spark-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dimmer);
+}
+.spark-scale {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-left: 5px;
+  font-size: 9px;
+  color: var(--dimmer);
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--panel) 40%);
+}
+
+/* ----------------------------------------------------------- strip chart */
+
+/* The signature element: 60 minutes of every thermal sensor across the bottom
+   edge. Fixed height, because the chart's vertical scale is fixed — a strip
+   that grew with the window would draw the same two degrees of drift at a
+   different slope on every screen, and slope is the only thing being read.
+
+   Nothing here animates. At a 60-minute window across a wide display one
+   second of time is under half a pixel, so the scroll *is* the redraw and
+   there is nothing for a transition to interpolate — which is also why
+   `prefers-reduced-motion` needs nothing special: there is no motion to
+   reduce, only a graticule that creeps. */
+.strip {
+  position: relative;
+  height: 78px;
+  background: var(--panel);
+  border-top: 1px solid var(--rule);
+  overflow: hidden;
+}
+.strip-plot {
+  position: absolute;
+  inset: 0;
+}
+/* Absolute for the reason the sparkline is: an inline SVG carries an intrinsic
+   size from its viewBox, and left in flow it would size itself to its own
+   width and make this band several hundred pixels tall. */
+.strip-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Quarter-hour rules, printed on the paper rather than on the window: they
+   scroll leftwards with the traces, and they are the only reason the motion is
+   perceptible at all. */
+.strip-tick {
+  stroke: var(--rule-soft);
+  stroke-width: 1;
+}
+/* Where the fixed scale stops being linear and starts compressing. */
+.strip-edge {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 2 5;
+}
+.strip-centre {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+
+/* One weight, one colour, low opacity. Twenty-two hairlines have to read as a
+   band that is either calm or not; distinguishing them would need colour, and
+   colour here is a claim that something is wrong. */
+.strip-trace {
+  fill: none;
+  stroke: var(--trace);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.42;
+}
+/* A trace past a limit is the one thing that gets to be legible on its own.
+   Full opacity as well as colour, so it is findable in a dim room from the
+   other side of the desk without reading anything. */
+.strip-trace[data-level="warm"] {
+  stroke: var(--warm-trace);
+  opacity: 1;
+}
+.strip-trace[data-level="critical"] {
+  stroke: var(--critical-trace);
+  opacity: 1;
+  stroke-width: 1.3;
+}
+
+.strip-legend,
+.strip-count {
+  position: absolute;
+  top: 5px;
+  margin: 0;
+  color: var(--dimmer);
+  pointer-events: none;
+}
+.strip-legend {
+  left: 10px;
+}
+.strip-count {
+  right: 10px;
+}
+.strip-warn {
+  color: var(--warm);
+}
+.strip-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dimmer);
+}
+
+/* Stale: the recorded hour stays on screen — it did not stop being true
+   because the last second is missing — dimmed and hatched, exactly as a tile
+   is. The traces stop extending on their own; the axis keeps scrolling, so an
+   outage draws itself as a widening blank at the right edge. */
+.strip[data-stale] .strip-trace {
+  stroke: var(--dimmer);
+  opacity: 0.5;
+}
+.strip[data-stale]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(107, 120, 133, 0.11) 0 1px,
+    transparent 1px 7px
+  );
+}
+
+/* Below this the grid is the thing worth having, and 78px is a tenth of the
+   window. The strip is ambient; it is not worth a row of tiles. */
+@media (max-height: 560px) {
+  .strip {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- picker */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(11, 14, 17, 0.6);
+  z-index: 10;
+}
+.picker {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 11;
+  width: min(440px, 100vw);
+  display: grid;
+  grid-template-rows: auto auto auto 1fr auto;
+  background: var(--panel);
+  border-left: 1px solid var(--rule);
+  animation: slide-in 160ms ease-out;
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--bar-h);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.picker-head h2 {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--text);
+}
+.picker-search {
+  padding: 10px 12px 8px;
+}
+.picker-search input {
+  width: 100%;
+  padding: 6px 9px;
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  color: var(--text);
+  font-size: 13px;
+}
+.picker-search input:focus {
+  outline: none;
+  border-color: var(--dimmer);
+}
+.picker-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px 9px;
+  border-bottom: 1px solid var(--rule);
+}
+.picker-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.picker-toggle input {
+  accent-color: var(--dimmer);
+  width: 12px;
+  height: 12px;
+}
+.picker-count {
+  color: var(--dimmer);
+}
+
+.picker-list {
+  overflow: auto;
+  padding-bottom: 8px;
+}
+.picker-empty {
+  padding: 20px 12px;
+  color: var(--dimmer);
+}
+.picker-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px 5px;
+  background: var(--ground);
+  border-bottom: 1px solid var(--rule);
+  color: var(--text);
+}
+.picker-group-head span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-group-type {
+  color: var(--dimmer);
+  flex: none;
+}
+
+.picker-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto 68px 34px;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.picker-row:hover {
+  background: var(--panel-lift);
+}
+.picker-row:focus-visible {
+  outline: 1px solid var(--text);
+  outline-offset: -1px;
+}
+.picker-mark {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--dimmer);
+  align-self: center;
+}
+.picker-row[data-on] .picker-mark {
+  background: var(--text);
+  border-color: var(--text);
+}
+.picker-row[data-on] .picker-name {
+  color: var(--text);
+}
+.picker-name {
+  font-size: 12.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-type {
+  color: var(--dimmer);
+}
+.picker-value {
+  font-size: 12px;
+  text-align: right;
+  color: var(--text);
+}
+.picker-unit {
+  color: var(--dimmer);
+}
+.picker-row[data-static] .picker-name,
+.picker-row[data-static] .picker-value {
+  color: var(--dimmer);
+}
+
+.picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-top: 1px solid var(--rule);
+}
+
+/* ---------------------------------------------------------------- toasts */
+
+.toasts {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  width: min(360px, calc(100vw - 28px));
+}
+.toast-more {
+  align-self: flex-end;
+}
+.toast {
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-left-width: 3px;
+  animation: toast-in 180ms ease-out;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+.toast[data-severity="warning"] {
+  border-left-color: var(--warm);
+}
+.toast[data-severity="critical"] {
+  border-left-color: var(--critical);
+  background: linear-gradient(to right, var(--critical-wash), transparent 60%), var(--panel);
+}
+.toast[data-severity="info"],
+.toast[data-event="resolved"] {
+  border-left-color: var(--dimmer);
+  background: var(--panel);
+}
+.toast-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toast-kind {
+  color: var(--dim);
+}
+.toast[data-severity="warning"][data-event="fired"] .toast-kind {
+  color: var(--warm);
+}
+.toast[data-severity="critical"][data-event="fired"] .toast-kind {
+  color: var(--critical);
+}
+.toast-time {
+  font-size: 11px;
+  color: var(--dimmer);
+}
+.toast-head .chip-x {
+  margin-left: auto;
+}
+.toast-rule {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-stretch: 87.5%;
+  color: var(--text);
+}
+.toast-message {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.35;
+}
+.toast-sensor {
+  margin: 5px 0 0;
+  color: var(--dimmer);
+}
+
+/* --------------------------------------------------------------- narrow */
+
+@media (max-width: 720px) {
+  .bar {
+    gap: 12px;
+  }
+  .bar-stats {
+    gap: 12px;
+  }
+}

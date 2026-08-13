@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      The one screen in this project that the backend does not serve, and cannot.
+
+      A page served from `http://127.0.0.1:8088` is unable to tell anyone that
+      nothing is listening on `http://127.0.0.1:8088`. So this is a local file
+      with its palette written out longhand instead of importing `tokens.css` —
+      which lives in `frontend/dist`, on the far side of exactly the thing that
+      is broken. The duplication is the point: this file has no dependency that
+      can be down.
+
+      A restrictive CSP because this window carries the preload bridge and is
+      the only page that may start a process. Nothing here is inline, nothing is
+      fetched, and there is no `connect-src` at all — this page makes no
+      requests of its own. The probing is the main process's job.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'"
+    />
+    <title>PCMonitor</title>
+    <link rel="stylesheet" href="launcher.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <span class="label">PCMonitor</span>
+      <span class="spacer"></span>
+      <button id="quit" class="ghost" type="button">close</button>
+    </header>
+
+    <main class="pane">
+      <p class="label headline" id="headline">the backend is not answering</p>
+
+      <p class="target">
+        <span class="label">expected at</span>
+        <span class="num" id="url">—</span>
+      </p>
+
+      <p class="detail" id="detail">checking…</p>
+
+      <!--
+        Said plainly, because it is the one fact that inverts the rule this app
+        otherwise holds. Closing the shell never silences an alert — the backend
+        owns evaluation and ntfy fires regardless. But the backend not running
+        is the case where that guarantee is not in force, and an operator who
+        has learned the first sentence would otherwise assume the second.
+      -->
+      <p class="warn" id="warn">
+        Nothing is being recorded and no alert can fire while this is the case.
+        The backend owns both, and closing or opening this window changes
+        neither.
+      </p>
+
+      <div class="actions">
+        <button id="start" class="action" type="button">start the backend</button>
+        <button id="retry" class="ghost" type="button">check again</button>
+      </div>
+
+      <p class="manual" id="manual" hidden>
+        <span class="label">run this instead</span>
+        <code class="num" id="command"></code>
+      </p>
+
+      <p class="note" id="note"></p>
+    </main>
+
+    <script src="launcher.js"></script>
+  </body>
+</html>
