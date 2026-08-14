@@ -439,3 +439,27 @@ Electron shell.
   Node sees them, which is why no import in `src` had ever needed this before
   `lib/phone.ts` started importing a shared codec at runtime. Hence
   `allowImportingTsExtensions: true`, which permits rather than requires it.
+- **`electron-builder`'s `files` is an allowlist, so a new module is absent from
+  the package and nothing says so.** `pin.js` was written, unit-tested and
+  required at the top of `main.js` without ever being listed. The build
+  succeeded, `npm test` passed 44/44 — the tests run from the checkout, where
+  the file is simply there — and only the installed app was missing it, where a
+  top-level `require` throws before the first window: no window, no tray icon,
+  no log an operator would find. Shipped that way in 0.7.0. Verify by listing
+  the built asar or diffing an extracted copy against `electron/`; a successful
+  build proves nothing, because it succeeds either way.
+- **`pythonw.exe` exits 1 with no stdout, which makes it the wrong way to run a
+  console-less scheduled task.** The logging handlers write to stdout during
+  startup and `pythonw` has none. Measured both ways: the identical invocation
+  succeeds with stdout and stderr redirected to files and fails without. Nothing
+  reaches Event Viewer past the exit code, so the task reads as having run fine
+  while the machine records nothing — and `python.exe` is no answer either,
+  because Task Scheduler gives an interactive console app a console window that
+  no setting hides and that closing kills the backend. Hence the hidden
+  `cmd`-with-redirection shim in `scripts/start-backend.vbs`.
+- **`powershell.exe` 5.1 reads a BOM-less UTF-8 `.ps1` as ANSI**, so the
+  em-dashes in a commented script become mojibake and break the parse — with an
+  error naming a line some distance from the real one, which sends you looking
+  for a quoting bug that is not there. `pwsh` 7 assumes UTF-8 and parses the
+  same file fine, which is what makes it confusing. Save with a BOM, or keep the
+  script ASCII as `firewall.ps1` happens to be.

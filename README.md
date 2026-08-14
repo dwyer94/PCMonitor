@@ -344,6 +344,68 @@ a healthy machine is the one thing this project must not write down. Set
 `PCMON_HISTORY_ALLOW_FAKE=true`, with `PCMON_HISTORY_PATH` redirected, to
 populate a scratch database on purpose.
 
+### Starting the backend at logon
+
+LHM's task above is half of it. The backend needs its own, and the two are not
+symmetrical: **LHM's must be elevated and the backend's must not.** That is why
+this is a second task rather than one script starting both — a single task
+carrying "highest privileges" would hand the backend an authority the whole
+design spends effort not needing.
+
+Register it from a **normal, unelevated** PowerShell:
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts\register-backend-task.ps1
+```
+
+The script refuses to run elevated rather than trusting you to remember, and
+`-Remove` unregisters it. It will not register a task if `backend\.venv` has no
+interpreter, because that task would succeed at every logon and record nothing.
+
+Then sign out and back in, or `Start-ScheduledTask -TaskName 'PCMonitor backend'`.
+Verify the way this file verifies everything else — by asking the running
+process, not by reading the task state:
+
+```bash
+curl http://127.0.0.1:8088/api/health
+```
+
+`source` must read `lhm`. A task in state `Ready` and a machine recording
+nothing look identical from Task Scheduler.
+
+#### Why there is a .vbs in a project with no other scripting
+
+`scripts\start-backend.vbs` looks like an affectation and is not. Both obvious
+task actions fail, and the second fails silently:
+
+| Action | What happens |
+| --- | --- |
+| `python.exe -m pcmonitor` | Works, and Task Scheduler gives an interactive console app **a console window** at every logon. There is no setting that hides it — the task's own *Hidden* checkbox hides the task, not the window — and closing that window kills the recorder. |
+| `pythonw.exe -m pcmonitor` | Opens no window and **exits 1 immediately.** `pythonw` has no stdout, and the logging handlers write to it during startup. |
+
+The second was measured rather than reasoned about: the identical invocation
+succeeds when stdout and stderr are redirected to files and fails when they are
+not. Nothing reaches Event Viewer beyond an exit code, so it presents as a task
+that ran fine.
+
+So the streams have to go somewhere, which needs a shell, and the shell has to
+start hidden — `WScript.Shell.Run <cmd>, 0, False`. Output is appended to
+`%LOCALAPPDATA%\PCMonitor\backend.log`, never truncated, because a startup
+failure is most of what that log is for. It is not rotated; it grows about a
+line a second while the poll loop is healthy.
+
+Two settings in the task are load-bearing. The trigger carries a **20-second
+delay**, because LHM has to enumerate every chip before it answers on 8087 while
+the backend only has to bind a port — the `auto` probe survives losing that race
+on its own, but there is no reason to make it. And `ExecutionTimeLimit` is zero,
+meaning never terminate: the default is three days, and a recorder killed on day
+three is exactly the gap this project exists to make impossible to miss.
+
+If you edit that script, keep its **UTF-8 BOM**. `powershell.exe` 5.1 reads a
+BOM-less UTF-8 file as ANSI, and the em-dashes in its comments then break the
+parse with an error that points at an unrelated line. `firewall.ps1` is pure
+ASCII and so never needed one.
+
 ## This machine's sensor inventory
 
 Confirmed against live LHM (266 sensors, elevation check passing):
