@@ -10,8 +10,20 @@ Electron shell.
 - The RTX 5080 has **no die hotspot sensor** in either LHM or NVML on driver
   596.49. Don't substitute memory junction — different sensor, wider healthy
   range, and it silently invalidates the >20 °C pad-degradation rule.
-- This board's SuperIO temps are unlabeled (`Temperature #1`–`#5`). Which is
-  inlet air is unknown; `PCMON_AMBIENT_SENSOR_KEY` overrides the fallback.
+- This board's SuperIO temps are unlabeled (`Temperature #1`–`#5`) **because
+  LHM has no entry for a Gigabyte X870E AERO X3D WOOD**, not because the names
+  are unknowable. The generic branch is a bare loop, so `Temperature #N` is
+  register index N−1 — and every Gigabyte AM5 board with an IT8696E that LHM
+  *does* map (X870E AORUS PRO, X870 AORUS ELITE WIFI7, X670E AORUS XTREME)
+  assigns 0–4 as System #1 / PCH / CPU / PCIe x16 / VRM MOS. Confirmed against
+  this machine's history: `#3` tracks CPU Tctl at r=+0.98 with zero lag; `#1` is
+  the coolest and most stable. `PCMON_AMBIENT_SENSOR_KEY` is now `#1`. An LHM
+  upgrade that adds this board would rename all five and break the pin.
+- **A `#` in a `.env` value opens a comment.** `PCMON_AMBIENT_SENSOR_KEY=ITE
+  IT8696E|Temperature|Temperature #1` silently loads as `...|Temperature`,
+  matches no sensor, and `cpu_ambient_delta` then correctly emits nothing — so
+  the derived sensor just disappears and the rule reading it goes blind. Quote
+  any value containing `#`. Sensor keys are the values most likely to need it.
 - **Six** fans legitimately read 0 RPM at idle, not the five recorded earlier:
   `Fan #3`–`#5` are empty headers and `GPU Fan 1`–`3` are zero-fan. Naive
   `fan == 0` alerts spam. Shipped rules name only the two populated headers and

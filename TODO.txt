@@ -1,7 +1,6 @@
-Ensure that LHM starts up automatically (maybe with app)
+Resolved from LHM's source plus this machine's own history: register order on Gigabyte AM5 IT8696E boards is System #1 / PCH / CPU / PCIe x16 / VRM MOS, so Temperature #1 is board ambient. PCMON_AMBIENT_SENSOR_KEY is set. Optional confirmation: the BIOS H/W Monitor page labels these directly - worth one glance next reboot, though the choice holds either way (#1 is the coolest and most stable of the five whatever it is called).
+Config review done. .env now also sets PCMON_ALERT_NTFY_TOPIC (subscribe to it on the phone, then fire POST /api/alerts/{id}/test) and PCMON_SOURCE=lhm. Nothing else needs setting: the mDNS address and the idle-gate sensor both resolve correctly on their own.
+
 Make sure app starts up automatically on bootup
-Resolve which of Temperature #1–#5 is inlet air and set PCMON_AMBIENT_SENSOR_KEY. The strip chart is now a decent instrument for it: put the machine under sustained load and watch which of the five traces moves last and least.
-Any other things in config we need to set in .env
-
-
+See if app can startup LibreHardwareMonitor headless?
 Run electron/dist/PCMonitor-Setup-0.7.0.exe once. The login item is the only code path never exercised, because it's deliberately refused while unpackaged.
