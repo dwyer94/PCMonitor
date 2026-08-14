@@ -28,10 +28,21 @@ directories:
 # `build/icon.png` is listed explicitly because `directories.buildResources` is
 # *not* packed into the app by default, and `main.js` reads that path at runtime
 # for the tray image. Verified after building with `asar list`, not assumed.
+#
+# **The cost of the allowlist is that a new module is invisible until it is
+# added here, and nothing fails until the packaged app runs.** `pin.js` was
+# written, unit-tested and required from `main.js` without being listed, and the
+# tests never caught it because they run from the checkout where the file is
+# simply there. A missing entry is a top-level `require` throwing on launch —
+# no window, no tray icon, no log anyone sees. After adding a module, check it
+# with `asar list dist/win-unpacked/resources/app.asar`, or diff an extracted
+# copy against this directory; do not infer it from a successful build, because
+# the build succeeds either way.
 files:
   - main.js
   - preload.js
   - windows.js
+  - pin.js
   - geometry.js
   - health.js
   - notifications.js

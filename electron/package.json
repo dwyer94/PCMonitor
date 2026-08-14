@@ -1,7 +1,7 @@
 {
   "name": "pcmonitor-shell",
   "productName": "PCMonitor",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "Desktop shell for PCMonitor. A thin client: window behaviour and nothing else.",
   "author": "PCMonitor",
