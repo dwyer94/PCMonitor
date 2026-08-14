@@ -78,14 +78,44 @@ ROOT_ASSETS = (
 )
 
 
-async def _lhm_reachable() -> bool:
+async def _lhm_reachable(wait: float = 0.0, retry_interval: float = 1.0) -> bool:
+    """Probe LHM, retrying for up to `wait` seconds before answering False.
+
+    The retry is not politeness about a slow service. `auto` resolves **once**,
+    at startup, for the life of the process — so a single probe that lands in
+    the seconds before LHM's web server is listening does not cost one poll, it
+    costs the whole session, and the fallback then records synthetic frames
+    under this machine's real sensor keys. LHM is launched by a logon-triggered
+    scheduled task and has to build its whole hardware tree before it listens;
+    the backend only has to bind a port. Without this the backend usually wins.
+    """
     probe = LHMSource(settings.lhm_url, timeout=settings.lhm_timeout)
     await probe.open()
+    deadline = time.monotonic() + max(wait, 0.0)
+    attempt = 0
     try:
-        await probe.fetch()
-        return True
-    except Exception:  # noqa: BLE001
-        return False
+        while True:
+            attempt += 1
+            try:
+                await probe.fetch()
+            except Exception:  # noqa: BLE001
+                if time.monotonic() >= deadline:
+                    return False
+                if attempt == 1:
+                    log.info(
+                        "Libre Hardware Monitor is not listening at %s yet - "
+                        "retrying for up to %.0fs before falling back",
+                        settings.lhm_url,
+                        wait,
+                    )
+                await asyncio.sleep(retry_interval)
+            else:
+                if attempt > 1:
+                    log.info(
+                        "Libre Hardware Monitor answered after %.1fs",
+                        wait - max(deadline - time.monotonic(), 0.0),
+                    )
+                return True
     finally:
         await probe.close()
 
@@ -110,7 +140,7 @@ async def build_sources() -> tuple[list[Source], str]:
     if mode == "lhm":
         sources.append(LHMSource(settings.lhm_url, settings.lhm_timeout))
     else:  # auto
-        if await _lhm_reachable():
+        if await _lhm_reachable(settings.lhm_startup_wait):
             sources.append(LHMSource(settings.lhm_url, settings.lhm_timeout))
             resolved = "lhm"
         else:
@@ -133,6 +163,25 @@ async def build_sources() -> tuple[list[Source], str]:
         sources.append(NVMLSource())
 
     return sources, resolved
+
+
+def records_history(sources: list[Source]) -> bool:
+    """Whether this source set is allowed to write to the history database.
+
+    Synthetic and replay frames carry *this machine's real sensor keys* — the
+    synthetic source says so in its own docstring, because switching to the
+    real source was not meant to be a rename exercise. The consequence is that
+    recording them does not add a distinguishable run alongside the record, it
+    edits the record, and the baseline drift rules take a 30-day median of that
+    same table. A convincing forgery of a healthy machine is the one thing this
+    project must never write down.
+
+    The *sources* are asked rather than the resolved label, so a new fallback
+    path cannot get itself recorded by being spelled differently.
+    """
+    if any(isinstance(s, (SyntheticSource, ReplaySource)) for s in sources):
+        return settings.history_allow_fake
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -397,7 +446,17 @@ def create_app() -> FastAPI:
         poller.add_listener(hub.publish)
         # Appended after the hub so a slow disk can never delay the live
         # stream. `record` only enqueues; the writer thread does the work.
-        poller.add_listener(store.record)
+        #
+        # Not appended at all for a fabricated source — see records_history.
+        recording = records_history(sources)
+        if recording:
+            poller.add_listener(store.record)
+        else:
+            log.warning(
+                "%s source: history recording is OFF. Set PCMON_HISTORY_ALLOW_FAKE=true "
+                "with PCMON_HISTORY_PATH pointed somewhere disposable to override.",
+                resolved,
+            )
         # Last: rule evaluation is cheap, but the live stream and the history
         # record both matter more than an alert being a frame late.
         poller.add_listener(engine.on_frame)
@@ -409,7 +468,7 @@ def create_app() -> FastAPI:
         state["engine"] = engine
         state["rules"] = rules
         log.info("polling %s every %.2fs", resolved, settings.poll_interval)
-        if settings.history:
+        if settings.history and recording:
             log.info("history -> %s", settings.history_path)
 
         # Off the event loop: zeroconf opens sockets and waits on the network,

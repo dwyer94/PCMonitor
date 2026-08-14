@@ -37,7 +37,7 @@ CSV export. `/` carries the strip chart along its bottom edge — 22 non-static
 Temperature and Fan channels overlaid as departures from their own hourly
 median.
 
-**82/82 frontend tests, 138/138 backend**, plus 44 pure and 18 in-process
+**82/82 frontend tests, 154/154 backend**, plus 44 pure and 18 in-process
 Electron tests. Verified against this machine's own recorded past rather than
 fixtures: real `process` gaps, a real clean restart, real threshold and baseline
 alerts, a forced backend kill and restart, and every layout case measured in the
@@ -134,6 +134,10 @@ ones a change is most likely to walk into:
   does disarm.
 - **Static classification blocks baseline rules and must NOT block threshold
   rules.** A seized fan and a fan-stopped GPU read the same constant 0 RPM.
+- **A synthetic or replay source never reaches the recorder.** Its sensor keys
+  match this machine's real ones by design, so recording it edits the history
+  rather than adding to it. `records_history` asks the sources, not the label.
+  And `auto` resolves *once*, so its probe retries before falling back.
 - **The bundle is open; the data is closed.** Everything under `/api` and `/ws`
   needs the token except `/api/auth`; the page itself does not, because the page
   is where the token gets typed. Loopback is exempt; a foreign `Origin` is

@@ -239,13 +239,15 @@ env-var only:
 | `PCMON_MDNS_ADDRESS` | auto | Pins the advertised address; auto picks the one the routing table would use |
 | `PCMON_FRONTEND_DIST` | `frontend/dist` | Built React bundle served from `/`. Missing is not an error — `/` falls back to the step-1 page |
 | `PCMON_LHM_URL` | `http://127.0.0.1:8087/data.json` | |
-| `PCMON_LHM_TIMEOUT` | `2.0` | |
+| `PCMON_LHM_TIMEOUT` | `2.0` | Per attempt |
+| `PCMON_LHM_STARTUP_WAIT` | `30.0` | How long `auto` keeps probing before falling back. `0` falls back on the first failure, which is what a machine with no LHM installed wants |
 | `PCMON_ENABLE_NVML` | `true` | |
 | `PCMON_STALE_POLLS` | `10` | Identical polls before a source is called `frozen` |
 | `PCMON_AMBIENT_SENSOR_KEY` | unset | Pins inlet air; see the open question below |
 | **History** | | |
 | `PCMON_HISTORY` | `true` | `false` disables persistence entirely; `/api/history` then 503s |
 | `PCMON_HISTORY_PATH` | `backend/data/history.db` | |
+| `PCMON_HISTORY_ALLOW_FAKE` | `false` | Lets a synthetic or replay source write history. Only with `PCMON_HISTORY_PATH` redirected — see [Fabricated sources are never recorded](#fabricated-sources-are-never-recorded) |
 | `PCMON_HISTORY_COMMIT_INTERVAL` | `1.0` | Seconds per commit. This is the durability knob |
 | `PCMON_HISTORY_RETAIN_FULL_HOURS` | `24` | Full-resolution tier. Dominates disk use |
 | `PCMON_HISTORY_RETAIN_10S_DAYS` | `7` | |
@@ -302,6 +304,45 @@ Installed and confirmed working on this machine. For a fresh setup:
 GPU readings come from NVML in-process regardless, so the GPU works without LHM.
 Driver 596.49 does **not** expose the memory-junction temperature through NVML,
 so GPU hotspot depends on LHM.
+
+#### Starting it automatically
+
+LHM's Options menu has *Run On Windows Startup*, and it registers a **Task
+Scheduler** entry rather than a `Run` key specifically so the task can carry
+"run with highest privileges" — which is what lets it start elevated with no
+UAC prompt. Combined with *Start Minimized* and *Minimize To Tray* there is no
+window and no manual step. Verify with:
+
+```bash
+powershell -c "(Get-ScheduledTask LibreHardwareMonitor).Principal | Format-List RunLevel,LogonType"
+```
+
+`RunLevel: Highest` is the property that matters. Two things it does *not* give
+you: the trigger is at **logon**, not at boot, so nothing is recorded between
+power-on and sign-in; and moving the LHM folder leaves the task pointing at the
+old path, silently — re-register it by toggling *Run On Windows Startup* off and
+on after the move.
+
+#### Fabricated sources are never recorded
+
+`auto` picks a source **once**, at startup, and never revisits it. Two things
+follow, and both are in `app.py`:
+
+The probe **retries** for `PCMON_LHM_STARTUP_WAIT` before falling back. LHM is
+launched by that logon-triggered task and has to build its whole hardware tree
+before it listens, while the backend only has to bind a port — so on a shared
+logon the backend usually wins the race, and a single failed probe would then
+be permanent for the session.
+
+And a synthetic or replay source is **not wired to the recorder at all**,
+whatever `PCMON_HISTORY` says. Their sensor keys deliberately match this
+machine's real ones — `synthetic.py` says so in its docstring, so that moving to
+the real source is not a rename exercise — which means recording them does not
+add a distinguishable run alongside the history, it edits the history, and the
+baseline drift rules take a 30-day median of that table. A convincing forgery of
+a healthy machine is the one thing this project must not write down. Set
+`PCMON_HISTORY_ALLOW_FAKE=true`, with `PCMON_HISTORY_PATH` redirected, to
+populate a scratch database on purpose.
 
 ## This machine's sensor inventory
 
@@ -1947,6 +1988,10 @@ cd backend && .venv/Scripts/python.exe tests/test_export.py
 ```
 
 ```bash
+cd backend && .venv/Scripts/python.exe tests/test_sources.py
+```
+
+```bash
 cd frontend && npm test
 ```
 
@@ -2007,7 +2052,7 @@ cries wolf gets muted and a muted alert system is worse than none:
 - `created_ts` surviving a rearrangement, and a layout name that looks like a
   path being skipped
 
-`test_auth` (25) is about the two silent failures a LAN bind can have — the
+`test_auth` (33) is about the two silent failures a LAN bind can have — the
 network being able to read this machine's telemetry, and the phone never
 getting in:
 
@@ -2024,6 +2069,22 @@ getting in:
 - an unauthorised socket closing with **1008** and a good one not closing at all
 - the mDNS advertiser failing without raising, because a failure there costs a
   hostname and must never cost the telemetry
+
+`test_sources` (16) covers the two consequences of `auto` resolving **once**:
+
+- the probe retrying rather than answering on a single attempt, asserted on the
+  *attempt count* and not on elapsed time — `127.0.0.1:1` black-holes on this
+  machine instead of refusing, so the first version of that test was measuring
+  `lhm_timeout` and would have passed with the retry removed
+- `0` falling back on the first failure, so a machine with no LHM does not pay
+  the startup wait to discover it
+- an explicit `--source lhm` not probing at all, because it is an instruction
+  and not a preference
+- synthetic and replay never reaching the recorder, including in the shape the
+  real fallback produces — `[SyntheticSource, NVMLSource]`, two long with the
+  fake one first, which is what defeats a check on the list length or the last
+  element
+- the `history_allow_fake` override being opt-in, and being restored afterwards
 
 `test_grid` (14) covers placement — see [The grid](#the-grid) for why it is a
 plain Node script. `test_phone` (10) covers the one-column encoding `/m` stores

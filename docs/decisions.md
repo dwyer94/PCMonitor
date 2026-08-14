@@ -16,6 +16,21 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
   Keep `parse` pure.
 - **NVML sources are appended last** — readings merge by key, last writer wins,
   so NVML beats LHM on GPU sensors. Intentional; LHM's Blackwell coverage lags.
+- **`auto` resolves once, so the probe retries and the fallback is not
+  recorded.** Resolving once is the right design — a source set that changed
+  under the poller would change the sensor set mid-run — but it makes a single
+  failed probe permanent for the session. LHM starts from a logon-triggered
+  scheduled task and builds its whole hardware tree before it listens; the
+  backend only has to bind a port. So the probe retries for
+  `PCMON_LHM_STARTUP_WAIT` (30s) before falling back, and `0` is the setting for
+  a machine with no LHM installed. The second half matters more: a synthetic or
+  replay source is never wired to `store.record`. Their sensor keys deliberately
+  *match this machine's real ones*, so recording them does not add a
+  distinguishable run alongside the history, it edits the history — under the
+  same keys the baseline rules take a 30-day median of. `records_history` asks
+  the **sources**, never the resolved label, so a new fallback path cannot get
+  itself recorded by being spelled differently. `PCMON_HISTORY_ALLOW_FAKE`
+  exists for deliberately populating a scratch database and defaults to false.
 - **A missing reading is not zero.** `parse_value` returns `None` for blanks and
   placeholders. A fan at 0 RPM is the alert, not a gap.
 - **`frozen` is a distinct state from `disconnected`.** LHM wedges and keeps

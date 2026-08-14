@@ -351,6 +351,14 @@ Electron shell.
   when the data was simply one tier down. `useStrip` closes it with a second
   tiny request for exactly that interval. Anything else seeding from `auto`
   needs the same treatment.
+- **`127.0.0.1:1` does not refuse on this machine, it black-holes**, so a test
+  that used it as "a port nothing is listening on" spent the full `lhm_timeout`
+  on every attempt. The assertion — that a zero-second wait does not retry — was
+  written against elapsed time and therefore measured the timeout instead of the
+  retry logic; it failed at 2.34s for the right reason and would have *passed*
+  with the retry removed. Bind an ephemeral port and release it to get one that
+  genuinely refuses, and assert on the attempt count, which is the thing the
+  code actually decides. Timing assertions test the network stack.
 - **A trace count is the cheapest possible probe and it found both of the
   above.** 0 paths meant the fetch was wrong; 44 paths for 22 sensors meant
   every trace was broken exactly once. Neither was visible in review, and step 8

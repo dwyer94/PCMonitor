@@ -27,8 +27,8 @@ backend/pcmonitor/
                  baseline.py (drift), processes.py (snapshot), notify.py (ntfy)
   static/dev.html  throwaway step-1 harness, now served at /dev only
 backend/tests/   test_parsing.py, test_storage.py, test_alerts.py,
-                 test_layout.py, test_auth.py, test_export.py — run directly,
-                 no pytest
+                 test_layout.py, test_auth.py, test_export.py,
+                 test_sources.py — run directly, no pytest
 scripts/firewall.ps1  the one inbound rule: Private profile, LocalSubnet only.
                  Written to be run by a human, elevated. Never run it for them
 

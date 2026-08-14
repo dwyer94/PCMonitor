@@ -80,6 +80,14 @@ class Settings(BaseSettings):
     lhm_url: str = "http://127.0.0.1:8087/data.json"
     lhm_timeout: float = 2.0
 
+    # How long "auto" keeps probing LHM before giving up and falling back.
+    # `auto` resolves once for the life of the process, so a probe that lands
+    # in the seconds before LHM's web server is listening costs the whole
+    # session — and LHM starts from a logon-triggered scheduled task, racing a
+    # backend that only has to bind a port. Set to 0 to fall back immediately,
+    # which is what a dev machine with no LHM installed wants.
+    lhm_startup_wait: float = 30.0
+
     enable_nvml: bool = True
 
     poll_interval: float = 1.0
@@ -104,6 +112,13 @@ class Settings(BaseSettings):
     # --- history ----------------------------------------------------------
     history: bool = True
     history_path: Path = DATA_DIR / "history.db"
+
+    # Synthetic and replay frames are not recorded, whatever `history` says.
+    # Their sensor *keys* deliberately match this machine's real ones, so they
+    # do not land beside the real record, they land in it — and the baseline
+    # drift rules take a 30-day median of that table. Set this true only to
+    # populate a scratch database on purpose, with `history_path` redirected.
+    history_allow_fake: bool = False
 
     # One commit per second. With synchronous=FULL this is a real fsync, so the
     # most a hard power loss can cost is the last second of frames.
