@@ -52,6 +52,10 @@ class Health:
     last_poll_ts: float | None = None
     last_poll_duration_ms: float | None = None
     sources: dict[str, SourceHealth] = field(default_factory=dict)
+    #: Keys that more than one reading claimed on the last frame. A reading is
+    #: lost for every entry here, so this is reported even though it is not a
+    #: state the poller can act on.
+    collision_keys: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -60,6 +64,8 @@ class Health:
             "last_poll_ts": self.last_poll_ts,
             "last_poll_duration_ms": self.last_poll_duration_ms,
             "sources": {name: asdict(sh) for name, sh in self.sources.items()},
+            "collisions": len(self.collision_keys),
+            "collision_keys": sorted(set(self.collision_keys)),
         }
 
 
@@ -86,6 +92,7 @@ class Poller:
         self.health = Health(sources={s.name: SourceHealth(name=s.name) for s in self.sources})
         self.latest: Frame | None = None
         self._signatures: dict[str, str] = {}
+        self._collisions_logged: tuple[str, ...] = ()
         self._listeners: list[FrameListener] = []
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
@@ -187,15 +194,32 @@ class Poller:
                 sh.identical_polls = 0
 
             for reading in result.readings:
-                frame.add(reading)
+                frame.add(reading, source.name)
 
         for reading in compute_derived(frame):
-            frame.add(reading)
+            frame.add(reading, "derived")
 
         self.health.poll_count += 1
         self.health.last_poll_ts = frame.ts
         self.health.state = self._evaluate_state()
+        self.health.collision_keys = frame.collisions
         self.latest = frame
+
+        # Logged only when the set changes, not every poll: a collision is a
+        # property of the sensor tree, so it repeats identically once per
+        # second until the tree itself changes.
+        if frame.collisions:
+            signature = tuple(sorted(set(frame.collisions)))
+            if signature != self._collisions_logged:
+                self._collisions_logged = signature
+                log.warning(
+                    "%d reading(s) discarded to duplicate sensor keys: %s",
+                    len(frame.collisions),
+                    ", ".join(signature),
+                )
+        elif self._collisions_logged:
+            self._collisions_logged = ()
+            log.info("duplicate sensor keys cleared")
 
         if self.recorder is not None and payloads:
             self.recorder.write(frame.ts, payloads)

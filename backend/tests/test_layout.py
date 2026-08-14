@@ -38,7 +38,7 @@ from pcmonitor.layout import (  # noqa: E402
 
 CPU_KEY = "AMD Ryzen 7 9800X3D|Temperature|Core (Tctl/Tdie)"
 GPU_KEY = "NVIDIA GeForce RTX 5080|Temperature|GPU Core"
-FAN_KEY = "Fans|Fan|Fan #1"
+FAN_KEY = "ITE IT8696E|Fan|Fan #1"
 
 
 # --------------------------------------------------------------------------

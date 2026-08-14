@@ -241,14 +241,14 @@ def test_empty_range_still_produces_a_header():
 def test_keys_with_awkward_characters_are_quoted_not_mangled():
     plan_columns = [
         {"key": 'Micron - CP16G64C38U5W, (#3)|Load|Memory "Used"', "unit": "%"},
-        {"key": "Fans|Fan|Fan #1", "unit": "RPM"},
+        {"key": "ITE IT8696E|Fan|Fan #1", "unit": "RPM"},
     ]
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\r\n")
     writer.writerow(["time", "epoch", *(column_name(c) for c in plan_columns)])
     parsed = rows_of(buffer.getvalue())[0]
     assert parsed[2] == 'Micron - CP16G64C38U5W, (#3)|Load|Memory "Used" [%]'
-    assert parsed[3] == "Fans|Fan|Fan #1 [RPM]"
+    assert parsed[3] == "ITE IT8696E|Fan|Fan #1 [RPM]"
 
 
 def test_time_column_carries_an_offset_and_the_epoch_column_is_the_truth():
@@ -342,7 +342,7 @@ def test_open_ended_event_leaves_the_end_columns_empty():
             "kind": "alert",
             "subtype": "threshold",
             "severity": "critical",
-            "sensor_key": "Fans|Fan|Fan #1",
+            "sensor_key": "ITE IT8696E|Fan|Fan #1",
             "message": "still going",
             "detail": None,
         }

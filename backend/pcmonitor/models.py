@@ -108,9 +108,34 @@ class Frame:
 
     ts: float = field(default_factory=time.time)
     readings: dict[str, Reading] = field(default_factory=dict)
+    #: Keys one source claimed twice in this frame, in arrival order. Never
+    #: empty-checked for control flow — it exists so a loss is visible in
+    #: health rather than silent.
+    collisions: list[str] = field(default_factory=list)
+    #: Which source last wrote each key, so a collision can be told from the
+    #: deliberate cross-source override below.
+    _owner: dict[str, str] = field(default_factory=dict, repr=False)
 
-    def add(self, reading: Reading) -> None:
-        self.readings[reading.key] = reading
+    def add(self, reading: Reading, source: str = "") -> None:
+        """Store a reading, recording the key if one source displaces itself.
+
+        A dict assignment here is last-write-wins, and for a long time that
+        discarded readings without a trace: two SuperIO chips both exposed a
+        ``Fan #1`` under a hardware node that flattened to the same name, and
+        the surviving one read a constant 0 RPM while the fan it masked turned
+        at 1100. The overwrite is still allowed — one of the two has to win, and
+        refusing the frame would be worse — but it is no longer quiet.
+
+        Only a source colliding *with itself* counts. Last-write-wins across
+        sources is the mechanism NVML uses to beat LHM on GPU sensors, which is
+        deliberate and documented; flagging it would bury the real signal in
+        ten expected entries a second.
+        """
+        key = reading.key
+        if self._owner.get(key, source) == source and key in self.readings:
+            self.collisions.append(key)
+        self._owner[key] = source
+        self.readings[key] = reading
 
     def value(self, key: str) -> float | None:
         r = self.readings.get(key)

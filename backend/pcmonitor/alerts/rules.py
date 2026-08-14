@@ -56,11 +56,16 @@ class Severity(StrEnum):
 class Condition:
     """A gate that must hold for its rule to be armed.
 
-    This is the mechanism the fan rules need. Three chassis headers on this
+    This is the mechanism the fan rules need. Five chassis headers on this
     machine are unpopulated and the GPU runs zero-fan at idle, so a bare
     ``fan equals 0`` rule is true almost all the time and says nothing. Gated on
     ``GPU Core above 65 °C`` the same rule means "the GPU is hot and its fans
     are not turning", which is worth waking a phone for.
+
+    A gate must sit clear of where the gating sensor idles. It is read on every
+    frame with no hysteresis and no dwell, and opening it resolves whatever the
+    rule has active — so a gate inside the idle band flaps, and each flap is a
+    resolve push. See the threshold in ``default_rules``.
     """
 
     sensor_key: str
@@ -232,7 +237,12 @@ def default_rules() -> list[Rule]:
     """
     cpu_package = "AMD Ryzen 7 9800X3D|Temperature|Core (Tctl/Tdie)"
     gpu_core = "NVIDIA GeForce RTX 5080|Temperature|GPU Core"
-    hot_cpu = Condition(cpu_package, Comparison.ABOVE, 60.0)
+    # 70, not 60: this CPU idles at 59-61 °C, so a 60 °C gate opens and shuts
+    # every few seconds. That does not cause a false alert on its own, but each
+    # crossing back down resolves whatever is active, and a resolve is a push —
+    # so a gate sitting inside the idle band turns one event into an endless
+    # fire/resolve pair every re-arm period. Put the gate where idle is not.
+    hot_cpu = Condition(cpu_package, Comparison.ABOVE, 70.0)
     hot_gpu = Condition(gpu_core, Comparison.ABOVE, 65.0)
 
     def rule(**kwargs: Any) -> Rule:
@@ -272,12 +282,15 @@ def default_rules() -> list[Rule]:
             hysteresis=5.0,
             severity=Severity.CRITICAL,
         ),
-        # Only the two headers that actually have a fan on them. Fan #3-#5 are
-        # empty and read 0 RPM permanently; a rule on those is pure noise.
+        # Only the headers that actually have a fan on them. This board has two
+        # SuperIO chips and eight headers between them; five read 0 RPM
+        # permanently because nothing is plugged into them, and a rule on those
+        # is pure noise. The chip has to be in the key: both chips number their
+        # headers from #1, so a bare `Fan #1` is two different fans.
         rule(
             name="CPU-side fan stopped while hot",
             kind=RuleKind.THRESHOLD,
-            sensor_key="Fans|Fan|Fan #1",
+            sensor_key="ITE IT8696E|Fan|Fan #1",
             comparison=Comparison.EQUALS,
             threshold=0.0,
             for_seconds=15.0,
@@ -288,7 +301,7 @@ def default_rules() -> list[Rule]:
         rule(
             name="Second chassis fan stopped while hot",
             kind=RuleKind.THRESHOLD,
-            sensor_key="Fans|Fan|Fan #2",
+            sensor_key="ITE IT8696E|Fan|Fan #2",
             comparison=Comparison.EQUALS,
             threshold=0.0,
             for_seconds=15.0,
@@ -301,7 +314,7 @@ def default_rules() -> list[Rule]:
         rule(
             name="GPU fans stopped while hot",
             kind=RuleKind.THRESHOLD,
-            sensor_key="Fans|Fan|GPU Fan 1",
+            sensor_key="NVIDIA GeForce RTX 5080|Fan|GPU Fan 1",
             comparison=Comparison.EQUALS,
             threshold=0.0,
             for_seconds=30.0,

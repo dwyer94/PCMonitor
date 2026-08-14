@@ -427,11 +427,22 @@ two sensors of the same type on the same screen: the board's controls report
 readings. Anything targeting fan control percentages on this board gets
 nothing back.
 
-**Idle fans read 0 RPM legitimately.** Three chassis headers are unpopulated and
-the GPU runs zero-fan at idle — **six** sensors in total (`Fan #3`–`#5` and
-`GPU Fan 1`–`3`), so a naive `fan == 0` alert would fire constantly. Handled in
-step 3: nothing shipped targets an empty header, and every zero-RPM rule carries
-a temperature gate. See [Fan rules](#fan-rules).
+**Idle fans read 0 RPM legitimately.** Five chassis headers are unpopulated and
+the GPU runs zero-fan at idle — **eight** sensors in total (`IT8696E` `Fan #3`–
+`#5`, `IT87952E` `Fan #1`–`#2`, and `GPU Fan 1`–`3`), so a naive `fan == 0`
+alert would fire constantly. Handled in step 3: nothing shipped targets an
+empty header, and every zero-RPM rule carries a temperature gate. See
+[Fan rules](#fan-rules).
+
+**Fan keys carry the chip that owns the header.** This board has two SuperIO
+chips, `ITE IT8696E` and `ITE IT87952E`, and each numbers its own headers from
+`Fan #1`. Both expose them under a child node named `Fans`, which LHM draws
+with a hardware icon — so for several sessions every fan on the machine was
+keyed `Fans|Fan|…` and the two chips' headers overwrote each other. The
+tachometers you want are `ITE IT8696E|Fan|Fan #1` and `#2` (the chassis fans,
+~1100–1300 RPM) and `ITE IT87952E|Fan|Fan #3` (~985 RPM). If a fan appears to
+have stopped between restarts, check `health.collisions` before checking the
+fan.
 
 ## Persistence
 
@@ -606,8 +617,8 @@ they are a starting point rather than a general-purpose set.
 | CPU package critical | `Core (Tctl/Tdie)` above 90 °C for 10s | — |
 | CPU package sustained hot | `Core (Tctl/Tdie)` above 85 °C for 120s | — |
 | GPU memory junction critical | `GPU Memory Junction` above 100 °C for 30s | — |
-| CPU-side fan stopped while hot | `Fan #1` equals 0 RPM for 15s | CPU above 60 °C |
-| Second chassis fan stopped while hot | `Fan #2` equals 0 RPM for 15s | CPU above 60 °C |
+| CPU-side fan stopped while hot | `IT8696E Fan #1` equals 0 RPM for 15s | CPU above 70 °C |
+| Second chassis fan stopped while hot | `IT8696E Fan #2` equals 0 RPM for 15s | CPU above 70 °C |
 | GPU fans stopped while hot | `GPU Fan 1` equals 0 RPM for 30s | GPU Core above 65 °C |
 | Idle CPU temperature drifting up | median 8 °C above its 30-day median | idle |
 | Idle CPU-over-ambient drifting up | median 6 °C above its 30-day median | idle |
@@ -619,7 +630,11 @@ Ambient` is there because it normalises out room temperature, so a hot summer
 does not read as a failing cooler. The memory-junction delta stands in for pad
 degradation — the die hotspot sensor this card does not have.
 
-Note that no rule targets `Fan #3`–`#5`. They are unpopulated headers.
+Note that no rule targets an unpopulated header: `IT8696E Fan #3`–`#5` and
+`IT87952E Fan #1`–`#2` are all empty. The CPU gate is 70 °C rather than 60
+because this CPU idles at 59–61 °C, and a gate inside the idle band opens and
+shuts every few seconds — each closure resolving whatever is active, and every
+resolve is a push.
 
 ### The rule file
 
@@ -635,7 +650,7 @@ best made while the backend is stopped.
       "id": "a1b2c3d4e5f6",
       "name": "CPU-side fan stopped while hot",
       "kind": "threshold",
-      "sensor_key": "Fans|Fan|Fan #1",
+      "sensor_key": "ITE IT8696E|Fan|Fan #1",
       "comparison": "equals",          // above | below | equals
       "enabled": true,
       "severity": "critical",          // info | warning | critical
@@ -702,12 +717,14 @@ Four rules about *not* firing, each of which is a test:
 
 ### Fan rules
 
-Six sensors on this machine read 0 RPM at idle: `Fan #3`–`#5` are unpopulated
-headers, and `GPU Fan 1`–`3` are stopped by design. A naive `fan == 0` rule is
-true almost always and means nothing. So the shipped rules:
+Eight sensors on this machine read 0 RPM at idle: five unpopulated headers
+across the two SuperIO chips (`IT8696E` `Fan #3`–`#5`, `IT87952E` `Fan #1`–`#2`)
+and `GPU Fan 1`–`3`, stopped by design. A naive `fan == 0` rule is true almost
+always and means nothing. So the shipped rules:
 
-- name only the two populated headers, `Fan #1` and `Fan #2` — nothing targets
-  an empty header at all;
+- name only populated headers, and name them with the chip that owns them —
+  nothing targets an empty header at all, and a bare `Fan #1` would be two
+  different fans;
 - gate every zero-RPM rule on temperature, so `GPU Fan 1 equals 0` only counts
   while `GPU Core` is above 65 °C.
 
@@ -1385,7 +1402,7 @@ current.
 
 The distinction the backend protects is preserved all the way to the pixels.
 Running the `runaway` scenario with a live-LHM tile still selected put both
-cases side by side: `Fans|Fan|Fan #1`, which that source does not report at
+cases side by side: `ITE IT8696E|Fan|Fan #1`, which that source does not report at
 all, rendered `—` on a hatched tile flagged *not reporting*; `ITE IT8689E|Fan|
 CPU Fan`, genuinely stopped, rendered `0`. In a sparkline a `null` breaks the
 trace rather than joining across it — a straight line drawn through time a
@@ -1912,7 +1929,7 @@ taken from. What is different is the budget: 200,000 rows rather than 5,000,
 because a chart is bounded by its pixels and a file is not.
 
 ```
-time,epoch,AMD Ryzen 7 9800X3D|Temperature|Core (Tctl/Tdie) [°C],Fans|Fan|Fan #1 [RPM]
+time,epoch,AMD Ryzen 7 9800X3D|Temperature|Core (Tctl/Tdie) [°C],ITE IT8696E|Fan|Fan #1 [RPM]
 2026-08-12T19:27:40.852-04:00,1786577260.852,53.6,1121.0
 2026-08-12T19:27:41.865-04:00,1786577261.865,58.3,
 ```

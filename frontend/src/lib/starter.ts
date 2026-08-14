@@ -26,14 +26,15 @@ export interface StarterChannel {
  */
 export function suggestChannels(catalog: SensorMeta[]): StarterChannel[] {
   const pick = (
-    hardwareType: SensorMeta["hardware_type"],
+    hardwareType: SensorMeta["hardware_type"] | SensorMeta["hardware_type"][],
     sensorType: string,
     prefer: string[] = [],
     filter?: (s: SensorMeta) => boolean,
   ): SensorMeta | undefined => {
+    const wanted = Array.isArray(hardwareType) ? hardwareType : [hardwareType];
     const candidates = catalog.filter(
       (s) =>
-        s.hardware_type === hardwareType &&
+        wanted.includes(s.hardware_type) &&
         s.sensor_type === sensorType &&
         !s.static &&
         (!filter || filter(s)),
@@ -50,10 +51,12 @@ export function suggestChannels(catalog: SensorMeta[]): StarterChannel[] {
     [pick("gpu", "Temperature", ["core", "hot", "junction"]), "sparkline"],
     [pick("cpu", "Load", ["total"]), "readout"],
     [pick("gpu", "Load", ["core", "gpu"]), "readout"],
-    // Only a fan that is actually turning. Three chassis headers here are
+    // Only a fan that is actually turning. Five chassis headers here are
     // unpopulated and the GPU idles fan-stopped, so "the first Fan sensor"
     // would very likely put a permanent 0 RPM on the starter set.
-    [pick("cooler", "Fan", [], (s) => s.value !== null && s.value > 0), "readout"],
+    // Fans belong to whatever owns the header — a SuperIO chip or the GPU —
+    // and only a standalone AIO node reports as `cooler`, so all three count.
+    [pick(["superio", "cooler", "gpu"], "Fan", [], (s) => s.value !== null && s.value > 0), "readout"],
     [pick("derived", "Power", ["total"]), "sparkline"],
     // Physical memory, not the page file: LHM reports both as `memory | Load |
     // Memory`, and "Virtual Memory" sorts first.

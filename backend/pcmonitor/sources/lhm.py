@@ -11,6 +11,19 @@
 Hardware can nest — a motherboard contains its SuperIO chip — so depth is not
 fixed. Leaves are identified by having a ``SensorId``, and their hardware is
 the nearest ancestor carrying a hardware icon, which survives that nesting.
+
+**The node directly above a sensor is its category, never its hardware.** That
+exclusion is load-bearing, not tidiness. Categories are supposed to be
+distinguishable from hardware by their icon, and all of them are — except
+``Fans``, which LHM draws with ``images_icon/fan.png``, the same icon a real
+cooler gets. Without the exclusion that one category is classified as hardware,
+and since *every* chip and the GPU each own a child called ``Fans``, every fan
+on the machine collapses into a single ``Fans|…`` namespace. On this board that
+silently overwrote ``ITE IT8696E``'s two spinning chassis fans with
+``ITE IT87952E``'s two unpopulated headers, which read a constant 0 RPM — so
+the fan-stopped alarms fired against fans that were turning at 1100 RPM, and
+the real fans went unwatched. Excluding the category parent attributes each fan
+to the chip that owns it, which is what the key scheme assumes throughout.
 """
 
 from __future__ import annotations
@@ -79,7 +92,9 @@ def flatten(tree: dict[str, Any]) -> list[Reading]:
 
     def walk(node: dict[str, Any], ancestors: list[dict[str, Any]]) -> None:
         if _is_sensor(node):
-            hardware_chain = [a for a in ancestors if _is_hardware(a)]
+            # ancestors[-1] is the category node; see the module docstring for
+            # why it must not be eligible to become the hardware.
+            hardware_chain = [a for a in ancestors[:-1] if _is_hardware(a)]
             if hardware_chain:
                 hw_node = hardware_chain[-1]
             elif len(ancestors) >= 2:

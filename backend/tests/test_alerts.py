@@ -6,7 +6,7 @@ The properties under test are the ones that decide whether this thing is an
 alarm or a nuisance. An alert system that cries wolf gets muted, and a muted
 alert system is worse than none at all — so most of what follows is about *not*
 firing: not on an absent reading, not on a sensor resting on its threshold, not
-on the six fans that legitimately read 0 RPM, and not on a baseline nobody has
+on the eight fans that legitimately read 0 RPM, and not on a baseline nobody has
 established yet.
 
 Frames are driven through the engine synchronously with a fabricated clock, so
@@ -50,7 +50,7 @@ from pcmonitor.storage import HistoryStore  # noqa: E402
 
 CPU_KEY = "AMD Ryzen 7 9800X3D|Temperature|Core (Tctl/Tdie)"
 LOAD_KEY = "AMD Ryzen 7 9800X3D|Load|CPU Total"
-FAN_KEY = "Fans|Fan|Fan #1"
+FAN_KEY = "ITE IT8696E|Fan|Fan #1"
 GPU_KEY = "NVIDIA GeForce RTX 5080|Temperature|GPU Core"
 
 
@@ -293,7 +293,7 @@ def test_gate_keeps_a_zero_fan_quiet_until_it_matters():
     """The GPU idles fan-stopped by design, so this rule must stay silent."""
     engine = engine_with(
         rule(
-            sensor_key="Fans|Fan|GPU Fan 1",
+            sensor_key="NVIDIA GeForce RTX 5080|Fan|GPU Fan 1",
             comparison=Comparison.EQUALS,
             threshold=0.0,
             for_seconds=5.0,
@@ -301,12 +301,12 @@ def test_gate_keeps_a_zero_fan_quiet_until_it_matters():
         )
     )
     for i in range(60):
-        engine.on_frame(frame_at(1000.0 + i, {"Fans|Fan|GPU Fan 1": 0.0, GPU_KEY: 51.0}))
+        engine.on_frame(frame_at(1000.0 + i, {"NVIDIA GeForce RTX 5080|Fan|GPU Fan 1": 0.0, GPU_KEY: 51.0}))
     assert engine.state_for("r1")["fires"] == 0, "fired on an idle zero-fan GPU"
 
     # Now the GPU is hot and the fans are still stopped, which is the real fault.
     for i in range(10):
-        engine.on_frame(frame_at(2000.0 + i, {"Fans|Fan|GPU Fan 1": 0.0, GPU_KEY: 78.0}))
+        engine.on_frame(frame_at(2000.0 + i, {"NVIDIA GeForce RTX 5080|Fan|GPU Fan 1": 0.0, GPU_KEY: 78.0}))
     assert engine.state_for("r1")["fires"] == 1, engine.state_for("r1")
 
 
@@ -352,22 +352,26 @@ def test_an_unreadable_gate_disarms_the_rule():
 # --------------------------------------------------------------------------
 
 def test_default_rules_stay_silent_on_a_real_idle_frame():
-    """Six fans read 0 RPM at idle on this machine — three empty headers and
-    three GPU fans in zero-fan mode. The shipped rules must not care."""
+    """Eight fans read 0 RPM at idle on this machine — five empty headers
+    across two SuperIO chips, and three GPU fans in zero-fan mode. The shipped
+    rules must not care."""
     idle = {
         CPU_KEY: 43.1,
         "AMD Ryzen 7 9800X3D|Temperature|CCD1 (Tdie)": 40.5,
         LOAD_KEY: 14.1,
         GPU_KEY: 51.0,
         "NVIDIA GeForce RTX 5080|Temperature|GPU Memory Junction": 60.0,
-        "Fans|Fan|Fan #1": 1051.0,
-        "Fans|Fan|Fan #2": 1241.0,
-        "Fans|Fan|Fan #3": 0.0,
-        "Fans|Fan|Fan #4": 0.0,
-        "Fans|Fan|Fan #5": 0.0,
-        "Fans|Fan|GPU Fan 1": 0.0,
-        "Fans|Fan|GPU Fan 2": 0.0,
-        "Fans|Fan|GPU Fan 3": 0.0,
+        "ITE IT8696E|Fan|Fan #1": 1051.0,
+        "ITE IT8696E|Fan|Fan #2": 1241.0,
+        "ITE IT8696E|Fan|Fan #3": 0.0,
+        "ITE IT8696E|Fan|Fan #4": 0.0,
+        "ITE IT8696E|Fan|Fan #5": 0.0,
+        "ITE IT87952E|Fan|Fan #1": 0.0,
+        "ITE IT87952E|Fan|Fan #2": 0.0,
+        "ITE IT87952E|Fan|Fan #3": 987.0,
+        "NVIDIA GeForce RTX 5080|Fan|GPU Fan 1": 0.0,
+        "NVIDIA GeForce RTX 5080|Fan|GPU Fan 2": 0.0,
+        "NVIDIA GeForce RTX 5080|Fan|GPU Fan 3": 0.0,
         "Derived|Temperature|CPU Package Over Ambient": 5.1,
     }
     engine = engine_with(*default_rules())
@@ -383,9 +387,20 @@ def test_default_rules_stay_silent_on_a_real_idle_frame():
 
 
 def test_no_default_rule_targets_an_empty_fan_header():
-    """Fan #3-#5 are unpopulated headers reading 0 RPM forever. A rule on one
-    of those is not a rule, it is an alarm clock."""
-    empty = {"Fans|Fan|Fan #3", "Fans|Fan|Fan #4", "Fans|Fan|Fan #5"}
+    """Five headers are unpopulated and read 0 RPM forever. A rule on one of
+    those is not a rule, it is an alarm clock.
+
+    IT87952E's #1 and #2 are on the list for a reason: while every fan shared
+    one `Fans|…` namespace they were the readings that won the key collision,
+    so the two rules named for the chassis fans were in fact watching these.
+    """
+    empty = {
+        "ITE IT8696E|Fan|Fan #3",
+        "ITE IT8696E|Fan|Fan #4",
+        "ITE IT8696E|Fan|Fan #5",
+        "ITE IT87952E|Fan|Fan #1",
+        "ITE IT87952E|Fan|Fan #2",
+    }
     for r in default_rules():
         assert r.sensor_key not in empty, f"{r.name} targets empty header {r.sensor_key}"
 
@@ -401,7 +416,12 @@ def test_every_default_fan_rule_on_a_zero_fan_device_is_gated():
 def test_default_rules_catch_the_thing_they_exist_for():
     """A cooler that has genuinely stopped, with the CPU hot, must fire."""
     engine = engine_with(*default_rules())
-    hot = {CPU_KEY: 78.0, "Fans|Fan|Fan #1": 0.0, "Fans|Fan|Fan #2": 1200.0, LOAD_KEY: 90.0}
+    hot = {
+        CPU_KEY: 78.0,
+        "ITE IT8696E|Fan|Fan #1": 0.0,
+        "ITE IT8696E|Fan|Fan #2": 1200.0,
+        LOAD_KEY: 90.0,
+    }
     for i in range(30):
         engine.on_frame(frame_at(1000.0 + i, hot))
     fired = [r.name for r in engine.rules.all() if engine.state_for(r.id)["fires"]]

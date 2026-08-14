@@ -223,13 +223,22 @@ Evaluated each poll.
   is compared against; and below a minimum of qualifying samples in each window
   the rule reports insufficient history rather than firing.
 
-**Fan-zero rules need care [revised].** Three chassis headers on this machine are
-unpopulated and the GPU runs zero-fan at idle — **six** sensors legitimately
-read 0 RPM right now (`Fan #3`–`#5` and `GPU Fan 1`–`3`; the earlier count of
-five was one short). A naive `fan == 0` rule fires constantly. Rules must target
-specific named headers, and GPU fan rules must be conditional on load or
-temperature. Both are done: nothing shipped targets an empty header, and every
-zero-RPM rule carries a temperature gate.
+**Fan-zero rules need care [revised twice].** Five chassis headers on this
+machine are unpopulated and the GPU runs zero-fan at idle — **eight** sensors
+legitimately read 0 RPM right now (`IT8696E` `Fan #3`–`#5`, `IT87952E`
+`Fan #1`–`#2`, and `GPU Fan 1`–`3`). A naive `fan == 0` rule fires constantly.
+Rules must target specific named headers, and GPU fan rules must be conditional
+on load or temperature. Both are done: nothing shipped targets an empty header,
+and every zero-RPM rule carries a temperature gate.
+
+The count climbed from five to six to eight because it was never a count of
+fans — it was a count of whatever survived a key collision. Two SuperIO chips
+each own a node named `Fans` and each number their headers from `#1`, and the
+flattened key kept only one of each pair. **A named header is only specific if
+the name includes the chip**: rules target `ITE IT8696E|Fan|Fan #1`, not
+`Fan #1`. A gate must also sit clear of where its sensor idles — the CPU gate
+is 70 °C because this CPU idles at 59–61, and a gate inside the idle band
+resolves and re-fires forever.
 
 **[revised]** Static classification must *not* block threshold rules, only
 drift rules. A seized fan reads a constant 0 RPM, which is exactly what gets a

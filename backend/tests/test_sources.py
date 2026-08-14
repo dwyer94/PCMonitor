@@ -28,7 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pcmonitor.app import _lhm_reachable, build_sources, records_history  # noqa: E402
 from pcmonitor.config import settings  # noqa: E402
-from pcmonitor.sources.lhm import LHMSource  # noqa: E402
+from pcmonitor.models import Frame  # noqa: E402
+from pcmonitor.sources.lhm import LHMSource, flatten  # noqa: E402
 from pcmonitor.sources.nvml import NVMLSource  # noqa: E402
 from pcmonitor.sources.replay import ReplaySource  # noqa: E402
 from pcmonitor.sources.synthetic import SyntheticSource  # noqa: E402
@@ -227,6 +228,100 @@ def test_explicit_lhm_mode_does_not_probe_at_all():
     assert isinstance(sources[0], LHMSource)
     assert f.calls == 0, "probed despite an explicit source"
     assert elapsed < 1.0
+
+
+# --------------------------------------------------------------------------
+# flatten: hardware attribution
+# --------------------------------------------------------------------------
+
+def _node(text, icon, children=(), sensor_id=None, value=None, typ=None):
+    node = {"Text": text, "ImageURL": icon, "Children": list(children)}
+    if sensor_id is not None:
+        node["SensorId"] = sensor_id
+        node["Value"] = value
+        node["Type"] = typ
+    return node
+
+
+def _two_chip_board():
+    """The shape this board actually serves: two SuperIO chips, each with a
+    `Fans` child, each numbering its headers from #1."""
+    def chip(name, fans):
+        return _node(name, "images_icon/chip.png", [
+            _node("Fans", "images_icon/fan.png", [
+                _node(f"Fan #{i}", "images/transparent.png",
+                      sensor_id=f"/{name}/fan/{i}", value=f"{rpm} RPM", typ="Fan")
+                for i, rpm in enumerate(fans, start=1)
+            ]),
+        ])
+
+    return _node("Sensor", "", [
+        _node("CHRISTIANS-PC", "images_icon/computer.png", [
+            _node("Gigabyte X870E", "images_icon/mainboard.png", [
+                chip("ITE IT8696E", [1129, 1236, 0]),
+                chip("ITE IT87952E", [0, 0, 987]),
+            ]),
+            _node("NVIDIA GeForce RTX 5080", "images_icon/nvidia.png", [
+                _node("Fans", "images_icon/fan.png", [
+                    _node("GPU Fan 1", "images/transparent.png",
+                          sensor_id="/gpu/fan/1", value="1198 RPM", typ="Fan"),
+                ]),
+            ]),
+        ]),
+    ])
+
+
+def test_two_chips_do_not_share_one_fan_namespace():
+    """The bug that made the fan alarms meaningless.
+
+    `Fans` is a category, but LHM draws it with `fan.png` — a hardware icon —
+    so it used to be picked as the hardware for every fan under it. Both chips
+    own a `Fans`, so `Fan #1` from one silently overwrote `Fan #1` from the
+    other, and the survivor here is the unpopulated header reading 0 RPM while
+    a fan turns at 1129.
+    """
+    readings = flatten(_two_chip_board())
+    keys = [r.key for r in readings]
+    assert len(keys) == len(set(keys)), f"colliding keys: {keys}"
+
+    by_key = {r.key: r.value for r in readings}
+    assert by_key["ITE IT8696E|Fan|Fan #1"] == 1129.0, by_key
+    assert by_key["ITE IT87952E|Fan|Fan #1"] == 0.0, by_key
+    assert by_key["NVIDIA GeForce RTX 5080|Fan|GPU Fan 1"] == 1198.0, by_key
+
+
+def test_a_sensor_is_attributed_to_its_chip_not_its_category():
+    """Every sensor's hardware is the owning device, never the category node
+    directly above it — the property the fan collision violated."""
+    for r in flatten(_two_chip_board()):
+        assert r.hardware != "Fans", r.key
+        assert r.hardware_path.endswith(r.hardware), (r.hardware, r.hardware_path)
+
+
+def test_a_collision_is_recorded_rather_than_swallowed():
+    """One of the two has to win, but the loss must be visible."""
+    frame = Frame(ts=0.0)
+    for r in flatten(_two_chip_board()):
+        frame.add(r, "lhm")
+    assert frame.collisions == []
+
+    duplicate = next(iter(frame.readings.values()))
+    frame.add(duplicate, "lhm")
+    assert frame.collisions == [duplicate.key], frame.collisions
+
+
+def test_nvml_overriding_lhm_is_not_a_collision():
+    """NVML is appended last precisely so it wins on GPU sensors. That is the
+    design, not a fault — counting it would bury the real thing under ten
+    expected entries a second."""
+    frame = Frame(ts=0.0)
+    lhm_gpu = next(r for r in flatten(_two_chip_board()) if r.hardware.startswith("NVIDIA"))
+    frame.add(lhm_gpu, "lhm")
+    frame.add(lhm_gpu, "nvml")
+    assert frame.collisions == [], frame.collisions
+    # ...but a second source colliding with itself still counts.
+    frame.add(lhm_gpu, "nvml")
+    assert frame.collisions == [lhm_gpu.key], frame.collisions
 
 
 def run():

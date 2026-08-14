@@ -24,10 +24,12 @@ Electron shell.
   matches no sensor, and `cpu_ambient_delta` then correctly emits nothing — so
   the derived sensor just disappears and the rule reading it goes blind. Quote
   any value containing `#`. Sensor keys are the values most likely to need it.
-- **Six** fans legitimately read 0 RPM at idle, not the five recorded earlier:
-  `Fan #3`–`#5` are empty headers and `GPU Fan 1`–`3` are zero-fan. Naive
-  `fan == 0` alerts spam. Shipped rules name only the two populated headers and
-  gate every zero-RPM rule on temperature.
+- **Eight** fans legitimately read 0 RPM at idle, not the five or six recorded
+  earlier: five empty headers across the two SuperIO chips (`IT8696E` `#3`–`#5`,
+  `IT87952E` `#1`–`#2`) and `GPU Fan 1`–`3` in zero-fan mode. Naive `fan == 0`
+  alerts spam. Shipped rules name only populated headers and gate every
+  zero-RPM rule on temperature. The count kept rising because the fan keys were
+  colliding — see the `Fans` category entry below.
 - Only one process can hold port 8088. Stop the old backend before restarting.
 - **Kernel-Power 41 is written by the boot *after* the crash**, a few seconds
   past `LastBootUpTime` — not during the gap. Searching the gap interval for it
@@ -171,8 +173,47 @@ Electron shell.
 - **`Fan #3` is not always an empty header.** The starter heuristic picked it
   at 970 RPM. The inventory note listing `Fan #3`–`#5` as unpopulated described
   one moment, not the machine — which is exactly why the heuristic tests
-  `value > 0` rather than trusting a name. The *alert rules* still name only
-  `Fan #1` and `Fan #2`, and that is a separate, deliberate choice.
+  `value > 0` rather than trusting a name.
+  *This was the collision below, seen and explained away.* `Fan #3` did not
+  change; which chip owned that key did. The rationalisation was reasonable and
+  wrong, and it cost the next two sessions. **A sensor that "sometimes" reads
+  differently is a key problem until proven otherwise** — the hardware rarely
+  changes its mind between restarts.
+- **`Fans` is a category node that LHM draws with a hardware icon**, and that
+  one detail silently destroyed fan monitoring for weeks. `_ICON_TYPES` maps
+  `fan` → `COOLER`, so `_is_hardware()` said yes to `images_icon/fan.png` —
+  which `Fans` carries, while every other category (`Temperatures`, `Controls`,
+  `Clocks`) carries `transparent.png`. Every fan on the machine therefore
+  attributed to a hardware called `Fans`, and this board has **two** SuperIO
+  chips that each own a `Fans` child and each number their headers from `#1`.
+  Result: `ITE IT87952E`'s two unpopulated headers, a constant 0 RPM, overwrote
+  `ITE IT8696E`'s two chassis fans turning at 1100–1300 RPM, because `Frame.add`
+  is a dict assignment and IT87952E is walked second.
+
+  The visible symptom was a pair of critical "fan stopped while hot" pushes
+  every five minutes, each resolving seconds later — and the fans were fine the
+  whole time. The invisible symptom is the one that mattered: **the two rules
+  named for the chassis fans were watching two headers with nothing plugged
+  into them.** The alarm this project exists to raise could not have fired.
+
+  Three lessons, in order of how much they would have saved:
+  - **A hardware node's identity is its position in the tree, not its icon.**
+    The node directly above a sensor is its category, always. `flatten()` now
+    excludes `ancestors[-1]` from hardware candidacy.
+  - **Count the elements.** 266 readings went in and 256 keys came out. Nothing
+    reported the ten that vanished. `Frame.add` now records every displaced key
+    and `health.collisions` reports it — which immediately surfaced a second,
+    unrelated loss: the RTX 5080 exposes six sensors all named `D3D Copy`, and
+    five of them have never been visible.
+  - **Get a second witness from outside the process.** The dashboard, the API
+    and the alert engine all agreed the fan read 0 RPM, because all three read
+    the same already-collapsed dict. `curl`-ing `/data.json` and looking at the
+    raw tree settled it in one command.
+
+  Confirmed against this machine's own history: sessions where LHM enumerated
+  only IT8696E recorded `Fan #1`/`#2` at ~1100/1250 RPM, and sessions where both
+  chips appeared recorded them at 0 — the same fans, flipping with which chip
+  won the key.
 - **A phone-route input below 16px makes iOS Safari zoom the viewport on focus
   and never zoom back.** The token field and the picker's search box are 16px
   exactly for this reason, not for legibility.

@@ -115,7 +115,12 @@ ones a change is most likely to walk into:
 
 - **Sensor keys are `hardware | sensor_type | sensor`.** A CPU exposes both a
   temperature and a clock called "Core #1", and LHM's numeric ids are not stable
-  across restarts.
+  across restarts. The whole scheme rests on `hardware` naming a *device*, so
+  **a category node must never be picked as the hardware** — `Fans` carries a
+  hardware icon and collapsed both SuperIO chips' fans into one namespace,
+  which masked two spinning fans behind two empty headers. `flatten()` excludes
+  the sensor's immediate parent for this reason. A key collision now shows up
+  in `health.collisions` instead of losing a reading in silence.
 - **A missing reading is not zero**, anywhere: not in `parse_value`, not in a
   derived sensor, not as a point on a chart, not as a value in a CSV. A fan at
   0 RPM is the alert; absence is `None`, `NaN` in a blob, an empty CSV field,
@@ -180,6 +185,11 @@ five that were hardest to see:
   tool that displayed it, so copying it into a second hook split on a real
   space and asked the backend for a sensor called `AMD`. When code that reads
   identically behaves differently, dump the bytes.
+- **Two SuperIO chips both own a node called `Fans`**, and that node's icon
+  made it look like hardware, so `Fan #1` from one chip silently overwrote
+  `Fan #1` from the other. The fan-stopped alarms spent weeks watching two
+  unpopulated headers while the fans they were named for turned at 1100 RPM.
+  Count what goes in against what comes out; a dict assignment loses quietly.
 - **`health.sources` only ever arrives on a snapshot**, and the hub sends a
   snapshot on a *layout* change, not a state change — so a banner keyed on it
   never fires. This silenced the loudest warning in the app.

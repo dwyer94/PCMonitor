@@ -11,11 +11,31 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
 - **Sensor keys are `hardware | sensor_type | sensor`.** The type must be in the
   key — a CPU exposes both a temperature and a clock called "Core #1". LHM's
   numeric ids are not stable across restarts, so never key on those.
+- **`hardware` must name a device, so a category node can never be it.** The
+  key scheme has exactly one assumption: that `hardware` identifies the thing
+  the sensor is attached to. LHM's tree puts a category between the device and
+  the sensor (`… / ITE IT8696E / Fans / Fan #1`), and categories are supposed to
+  be told apart from devices by their icon — but `Fans` is drawn with
+  `fan.png`, the icon a real cooler gets. Classified as hardware, it made every
+  fan on the machine live in one `Fans|…` namespace, and this board has two
+  SuperIO chips that each own a `Fans` and each number from `#1`. Two spinning
+  chassis fans were overwritten by two empty headers. `flatten()` now excludes
+  the sensor's immediate parent from hardware candidacy, which is right by
+  structure rather than by icon: the node above a sensor is always its category.
+  Fan keys are consequently chip-qualified — `ITE IT8696E|Fan|Fan #1`.
 - **Sources split `fetch()` (raw) from `parse(raw)`.** The recorder stores raw
   payloads so replay re-runs real parsing rather than a shadow implementation.
   Keep `parse` pure.
 - **NVML sources are appended last** — readings merge by key, last writer wins,
   so NVML beats LHM on GPU sensors. Intentional; LHM's Blackwell coverage lags.
+- **A merge that loses a reading is counted, but only within one source.**
+  `Frame.add` records any key a source overwrites for itself and the poller
+  reports it as `health.collisions`; the whole fan disaster above was invisible
+  because 266 readings became 256 keys and nothing said so. Cross-source
+  overwrites are *not* counted — that is the NVML mechanism directly above, and
+  flagging it would mean ten expected warnings a second drowning the one that
+  matters. The overwrite itself is still allowed: one of the two has to win, and
+  dropping the frame over it would be worse than a wrong fan reading.
 - **`auto` resolves once, so the probe retries and the fallback is not
   recorded.** Resolving once is the right design — a source set that changed
   under the poller would change the sensor set mid-run — but it makes a single
@@ -143,6 +163,15 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
   and treating that as recovery makes every flap resolve then instantly re-fire.
   A *gate* that cannot be read does disarm, and does resolve: a gate answers
   "does this rule apply", and one we cannot read has not shown that it does.
+- **A gate threshold must sit clear of where its sensor idles.** Gates carry no
+  hysteresis and no dwell — deliberately, because they answer a question about
+  the present, not a sustained one — so a gate inside the idle band opens and
+  shuts every few seconds. Each opening resolves whatever the rule has active,
+  and each resolve is a push. The shipped fan rules gate on the CPU above
+  **70 °C**, not 60: this CPU idles at 59–61, and at 60 the pair of fan rules
+  produced a critical alert and a resolution every re-arm period, forever. The
+  hysteresis on the *rule* cannot help, because the gate is evaluated before the
+  target is even read.
 
 ## Frontend
 
