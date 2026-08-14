@@ -23,6 +23,37 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
   the sensor's immediate parent from hardware candidacy, which is right by
   structure rather than by icon: the node above a sensor is always its category.
   Fan keys are consequently chip-qualified — `ITE IT8696E|Fan|Fan #1`.
+- **A name repeated among siblings is numbered; a name repeated across parents
+  is left to collide.** These look like one problem and are opposites. Two
+  `Fan #1`s under two chips mean the *hardware was resolved wrongly*: the entry
+  above is the fix, and numbering them would have converted the loudest
+  available symptom of that bug into two tidy keys nobody would ever have
+  questioned. Six sensors named `D3D Copy` under one `Load` category mean the
+  RTX 5080 has six copy engines; LHM names them identically because the instance
+  survives only in the `SensorId`. So `_sibling_labels()` numbers duplicates
+  **only among children of the same parent node** — same device, same category,
+  therefore genuinely N instances of one thing — and everything else stays a
+  collision that `health.collisions` counts. This is what keeps the counter a
+  bug detector instead of a formality.
+
+  The ordinal is **position among peers, not the trailing number in the
+  `SensorId`**. On this machine they agree (`D3D Copy` runs `/load/8`–`/load/13`)
+  but position degrades better: the raw index counts every sensor LHM built for
+  that hardware, so one added load sensor ahead of the group renumbers all six,
+  whereas the ordinal moves only if the engine count moves — a property of the
+  card. Keying on the id itself was never available; that is what the first
+  entry in this section rules out. Verified stable across 20 consecutive polls,
+  binding each ordinal to a fixed `SensorId`. **Not** verified across an LHM
+  restart, which is the one way it could still bite — though if LHM's own
+  enumeration order changed there, no positional scheme and no id would survive
+  it either, and the six engines would be indistinguishable by anything the
+  JSON offers.
+
+  Keys are `NVIDIA GeForce RTX 5080|Load|D3D Copy #1`–`#6`, plus `#1`/`#2` for
+  `D3D Video Decode` and `D3D Video Encode`. Ten new keys retire three old ones,
+  so the next frame writes a **new history layout row** — by design, and old
+  frames keep referencing the old one. Nothing alerted on these and nothing in
+  the frontend named them, so the change costs no rule and no layout.
 - **Sources split `fetch()` (raw) from `parse(raw)`.** The recorder stores raw
   payloads so replay re-runs real parsing rather than a shadow implementation.
   Keep `parse` pure.

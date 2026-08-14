@@ -24,6 +24,16 @@ silently overwrote ``ITE IT8696E``'s two spinning chassis fans with
 the fan-stopped alarms fired against fans that were turning at 1100 RPM, and
 the real fans went unwatched. Excluding the category parent attributes each fan
 to the chip that owns it, which is what the key scheme assumes throughout.
+
+**Sensors that share a name with a sibling are numbered; sensors that share one
+across parents are left to collide.** That split is the whole point. Two fans
+called ``Fan #1`` under two different chips are a misattribution — the tree is
+telling us the hardware was resolved wrongly, and numbering them would paper
+over exactly the bug above. Six sensors called ``D3D Copy`` under one ``Load``
+category are not a bug: the RTX 5080 really does have six copy engines, and LHM
+names them all identically because the per-engine instance lives only in the
+``SensorId``. So the sibling case gets an ordinal and the cross-parent case
+stays a collision that ``health.collisions`` reports.
 """
 
 from __future__ import annotations
@@ -86,11 +96,57 @@ def _is_sensor(node: dict[str, Any]) -> bool:
     return bool(node.get("SensorId"))
 
 
+def _sibling_labels(children: list[dict[str, Any]]) -> dict[int, str]:
+    """Number sensor siblings that share a name, by their position among peers.
+
+    Returns ``{child index: disambiguated name}`` holding only the children that
+    need one, so the overwhelmingly common case — every sibling uniquely named —
+    allocates nothing and returns early.
+
+    The ordinal is tree position rather than the trailing number in ``SensorId``.
+    Both orderings are the same one on this machine (``D3D Copy`` runs
+    ``/load/8`` to ``/load/13``), but position is the more durable of the two:
+    the raw index counts every sensor LHM created for that hardware, so a driver
+    that adds one unrelated load sensor ahead of the group renumbers all six,
+    while the ordinal only moves if the number of copy engines moves — and that
+    is a property of the card. Keying on the id itself is out regardless; it is
+    the thing ``sensor_key`` exists to avoid.
+
+    This cannot make the ordering stable if LHM's own enumeration is not. If
+    that order changed between restarts no positional scheme would survive it,
+    and neither would the ids — but then the six engines would be
+    indistinguishable by any means the JSON offers.
+
+    One case is left uncovered: siblings named ``X``, ``X`` and a literal
+    ``X #1`` would generate a key that already exists. It does not occur here,
+    and ``Frame.add`` counting the collision is the backstop if it ever does.
+    """
+    counts: dict[str, int] = {}
+    for child in children:
+        if _is_sensor(child):
+            text = str(child.get("Text", ""))
+            counts[text] = counts.get(text, 0) + 1
+
+    if not any(n > 1 for n in counts.values()):
+        return {}
+
+    seen: dict[str, int] = {}
+    labels: dict[int, str] = {}
+    for i, child in enumerate(children):
+        if not _is_sensor(child):
+            continue
+        text = str(child.get("Text", ""))
+        if counts[text] > 1:
+            seen[text] = seen.get(text, 0) + 1
+            labels[i] = f"{text} #{seen[text]}"
+    return labels
+
+
 def flatten(tree: dict[str, Any]) -> list[Reading]:
     """Recursively flatten an LHM tree into readings."""
     readings: list[Reading] = []
 
-    def walk(node: dict[str, Any], ancestors: list[dict[str, Any]]) -> None:
+    def walk(node: dict[str, Any], ancestors: list[dict[str, Any]], label: str = "") -> None:
         if _is_sensor(node):
             # ancestors[-1] is the category node; see the module docstring for
             # why it must not be eligible to become the hardware.
@@ -114,7 +170,7 @@ def flatten(tree: dict[str, Any]) -> list[Reading]:
                 Reading(
                     hardware=str(hw_node.get("Text", "Unknown")),
                     hardware_type=_hardware_type(hw_node),
-                    sensor=str(node.get("Text", "Unknown")),
+                    sensor=label or str(node.get("Text", "Unknown")),
                     sensor_type=sensor_type,
                     unit=unit,
                     value=value,
@@ -123,9 +179,10 @@ def flatten(tree: dict[str, Any]) -> list[Reading]:
             )
             return
 
-        for child in node.get("Children") or ():
-            if isinstance(child, dict):
-                walk(child, ancestors + [node])
+        children = [c for c in (node.get("Children") or ()) if isinstance(c, dict)]
+        labels = _sibling_labels(children)
+        for i, child in enumerate(children):
+            walk(child, ancestors + [node], labels.get(i, ""))
 
     walk(tree, [])
     return readings

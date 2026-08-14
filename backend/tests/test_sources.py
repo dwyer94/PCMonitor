@@ -298,6 +298,92 @@ def test_a_sensor_is_attributed_to_its_chip_not_its_category():
         assert r.hardware_path.endswith(r.hardware), (r.hardware, r.hardware_path)
 
 
+def _gpu_with_repeated_engines():
+    """The RTX 5080's `Load` category as LHM actually serves it: six copy
+    engines and two decoders, every one of them named identically, told apart
+    only by the trailing number in a `SensorId` that is not stable."""
+    def load(text, index, value):
+        return _node(text, "images/transparent.png",
+                     sensor_id=f"/gpu-nvidia/0/load/{index}", value=f"{value} %", typ="Load")
+
+    return _node("Sensor", "", [
+        _node("CHRISTIANS-PC", "images_icon/computer.png", [
+            _node("NVIDIA GeForce RTX 5080", "images_icon/nvidia.png", [
+                _node("Load", "images/transparent.png", [
+                    load("GPU Core", 0, 36.0),
+                    load("D3D 3D", 7, 36.7),
+                    load("D3D Copy", 8, 0.0),
+                    load("D3D Copy", 9, 0.1),
+                    load("D3D Copy", 10, 5.9),
+                    load("D3D Copy", 11, 0.0),
+                    load("D3D Copy", 12, 0.0),
+                    load("D3D Copy", 13, 0.0),
+                    load("D3D Video Decode", 17, 1.0),
+                    load("D3D Video Decode", 18, 0.0),
+                ]),
+            ]),
+        ]),
+    ])
+
+
+def test_repeated_engine_sensors_get_distinct_keys():
+    """Six sensors named `D3D Copy` are six copy engines, not one seen six
+    times. Unnumbered they were a dict assignment, so five of the six had never
+    been visible — and the survivor was the *last* one walked, which sits at a
+    constant 0.0 while the engine at position 3 spikes to 5.9."""
+    readings = flatten(_gpu_with_repeated_engines())
+    keys = [r.key for r in readings]
+    assert len(keys) == len(set(keys)), f"colliding keys: {keys}"
+
+    by_key = {r.key: r.value for r in readings}
+    gpu = "NVIDIA GeForce RTX 5080|Load"
+    assert by_key[f"{gpu}|D3D Copy #1"] == 0.0, by_key
+    assert by_key[f"{gpu}|D3D Copy #2"] == 0.1, by_key
+    assert by_key[f"{gpu}|D3D Copy #3"] == 5.9, by_key
+    assert by_key[f"{gpu}|D3D Copy #6"] == 0.0, by_key
+    assert by_key[f"{gpu}|D3D Video Decode #1"] == 1.0, by_key
+    assert by_key[f"{gpu}|D3D Video Decode #2"] == 0.0, by_key
+
+
+def test_a_uniquely_named_sensor_is_never_numbered():
+    """The ordinal appears only where a name is ambiguous. Numbering everything
+    would rename all 259 keys on this machine and retire every layout and rule
+    that names one."""
+    by_key = {r.key: r.value for r in flatten(_gpu_with_repeated_engines())}
+    gpu = "NVIDIA GeForce RTX 5080|Load"
+    assert by_key[f"{gpu}|GPU Core"] == 36.0, by_key
+    assert by_key[f"{gpu}|D3D 3D"] == 36.7, by_key
+    assert not any(k.endswith("#1") for k in (f"{gpu}|GPU Core", f"{gpu}|D3D 3D"))
+
+
+def test_the_ordinal_follows_tree_position_not_the_sensor_id():
+    """LHM's numeric ids are not stable across restarts, so the ordinal counts
+    peers rather than reading the id. Renumbering every `SensorId` — what a
+    driver update that adds one load sensor ahead of the group does — must not
+    move a single key."""
+    tree = _gpu_with_repeated_engines()
+    before = [r.key for r in flatten(tree)]
+
+    category = tree["Children"][0]["Children"][0]["Children"][0]
+    for child in category["Children"]:
+        index = int(child["SensorId"].rsplit("/", 1)[1])
+        child["SensorId"] = f"/gpu-nvidia/0/load/{index + 100}"
+
+    assert [r.key for r in flatten(tree)] == before
+
+
+def test_a_repeated_name_across_two_parents_still_collides():
+    """The sibling rule must not swallow the fan bug. Two chips each exposing
+    `Fan #1` is a misattribution — the tree saying the hardware was resolved
+    wrongly — and numbering those would have hidden the exact defect that made
+    the fan alarms meaningless. Only true siblings are numbered."""
+    readings = flatten(_two_chip_board())
+    fans = [r.key for r in readings if r.sensor.startswith("Fan #")]
+    assert all(" #1 #" not in k and " #2 #" not in k for k in fans), fans
+    assert "ITE IT8696E|Fan|Fan #1" in fans, fans
+    assert "ITE IT87952E|Fan|Fan #1" in fans, fans
+
+
 def test_a_collision_is_recorded_rather_than_swallowed():
     """One of the two has to win, but the loss must be visible."""
     frame = Frame(ts=0.0)

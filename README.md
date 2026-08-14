@@ -346,17 +346,28 @@ populate a scratch database on purpose.
 
 ## This machine's sensor inventory
 
-Confirmed against live LHM (242 sensors, elevation check passing):
+Confirmed against live LHM (266 sensors, elevation check passing):
 
 | Hardware | Sensors | Notes |
 |---|---|---|
 | AMD Ryzen 7 9800X3D | 64 | `Core (Tctl/Tdie)` and `CCD1 (Tdie)` only — AMD exposes no per-core temps |
-| NVIDIA RTX 5080 | 33 | `GPU Core`, `GPU Memory Junction` — **no die hotspot** |
-| ITE IT8696E (SuperIO) | 20 | `Temperature #1`–`#5`, unlabeled |
-| Fans | 8 | 5 chassis headers, 3 GPU |
+| NVIDIA RTX 5080 | 41 | `GPU Core`, `GPU Memory Junction` — **no die hotspot**. Includes `D3D Copy #1`–`#6` |
+| ITE IT8696E (SuperIO) | 25 | `Temperature #1`–`#5` unlabeled; `Fan #1`–`#5` |
+| ITE IT87952E (SuperIO) | 17 | the second chip; `Fan #1`–`#3` |
 | Samsung 990 EVO Plus 4TB | 21 | temps, wear level, TBW |
 | 2× Micron DDR5 | 42 | per-DIMM temps |
-| 9 network interfaces | 45 | includes Tailscale |
+| 10 network interfaces | 50 | includes Tailscale and two NordVPN adapters |
+| Total / Virtual Memory | 6 | |
+
+11 fans across three devices: 5 headers on `IT8696E`, 3 on `IT87952E`, 3 on the
+GPU. **There is no hardware called `Fans`** — that was the category node the
+step-9 fan bug mistook for a device, and an inventory that lists one is
+describing the bug. Each fan is attributed to the chip that owns it.
+
+The count moved from 242 to 266 across two fixes, and none of it is new
+hardware: attributing fans to their chips and numbering the GPU's repeated
+engine sensors both recovered readings that were being overwritten before they
+reached a frame.
 
 ### Known gaps to resolve
 
@@ -551,6 +562,12 @@ Note that **212 and 242 sensors cost the same**: at a 4 KB page size both pack
 4 rows per page, so dropping the ~30 static sensors saves nothing on disk until
 a page boundary is crossed. Static filtering earns its place by decluttering the
 picker, not by saving space at this width.
+
+Same effect, measured again when splitting the GPU's six `D3D Copy` engines
+into six keys: 259 sensors and 266 sensors produced **byte-identical databases**
+over 600 frames in a scratch copy. Recovering a lost reading is free until the
+row crosses a page boundary, which is the argument for never trading a key away
+to save space.
 
 Steady state, with retention applied:
 

@@ -37,7 +37,7 @@ CSV export. `/` carries the strip chart along its bottom edge — 22 non-static
 Temperature and Fan channels overlaid as departures from their own hourly
 median.
 
-**82/82 frontend tests, 154/154 backend**, plus 44 pure and 18 in-process
+**82/82 frontend tests, 162/162 backend**, plus 44 pure and 18 in-process
 Electron tests. Verified against this machine's own recorded past rather than
 fixtures: real `process` gaps, a real clean restart, real threshold and baseline
 alerts, a forced backend kill and restart, and every layout case measured in the
@@ -121,6 +121,12 @@ ones a change is most likely to walk into:
   which masked two spinning fans behind two empty headers. `flatten()` excludes
   the sensor's immediate parent for this reason. A key collision now shows up
   in `health.collisions` instead of losing a reading in silence.
+- **A repeated name among siblings gets an ordinal; a repeated name across
+  parents stays a collision.** Opposite meanings: siblings are N real instances
+  of one thing (the GPU's six `D3D Copy` engines), while a name crossing parents
+  means the hardware was resolved wrongly — the fan bug — and numbering that
+  would hide the best symptom of it. The ordinal counts tree position, never the
+  `SensorId`, which is neither stable nor even unique here.
 - **A missing reading is not zero**, anywhere: not in `parse_value`, not in a
   derived sensor, not as a point on a chart, not as a value in a CSV. A fan at
   0 RPM is the alert; absence is `None`, `NaN` in a blob, an empty CSV field,

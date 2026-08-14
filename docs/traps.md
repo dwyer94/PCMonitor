@@ -204,7 +204,7 @@ Electron shell.
     reported the ten that vanished. `Frame.add` now records every displaced key
     and `health.collisions` reports it — which immediately surfaced a second,
     unrelated loss: the RTX 5080 exposes six sensors all named `D3D Copy`, and
-    five of them have never been visible.
+    five of them have never been visible. See the entry below.
   - **Get a second witness from outside the process.** The dashboard, the API
     and the alert engine all agreed the fan read 0 RPM, because all three read
     the same already-collapsed dict. `curl`-ing `/data.json` and looking at the
@@ -214,6 +214,29 @@ Electron shell.
   only IT8696E recorded `Fan #1`/`#2` at ~1100/1250 RPM, and sessions where both
   chips appeared recorded them at 0 — the same fans, flipping with which chip
   won the key.
+- **The GPU repeats a sensor name six times legitimately, and the survivor was
+  the dead one.** The collision counter's first catch after the fan fix was
+  seven readings per frame lost on the RTX 5080: six sensors named `D3D Copy`,
+  two `D3D Video Decode`, two `D3D Video Encode`. The reflex is to call these
+  redundant — they read 0.0 % at idle and nothing alerts on them — and the
+  reflex is wrong twice over. Sampled once a second for 30 s: `/load/9` held a
+  steady 0.1 %, `/load/10` spiked to **5.9 %**, and the four others sat at zero.
+  `Frame.add` is a dict assignment, so the winner is whichever is walked last —
+  `/load/13`, flat 0.0 for all 30 samples. **The same shape as the fan bug: a
+  constant zero masking the instance that moves.** Two sensors is enough to make
+  "they all read zero anyway" an untested assumption; the thing to do is sample
+  them, not reason about them.
+
+  The fix is an ordinal per sibling group, and the interesting part is what it
+  deliberately does *not* cover — a repeated name across two parents still
+  collides, because that is the fan bug and numbering it would hide it. Full
+  argument in [decisions.md](decisions.md). Two smaller things fell out of the
+  same dump, both harmless and both worth knowing before they mislead someone:
+  **`SensorId` is not unique** — `GPU Memory` and `GPU Bus` both claim
+  `/gpu-nvidia/0/load/3`, so it could not have been the discriminator even if
+  it were stable — and **LHM already numbers some engines itself**
+  (`D3D JPEG Decode 1`, `D3D Optical Flow Accelerator 0`), inconsistently, which
+  is why the ordinal has to be derived rather than parsed out of the name.
 - **A phone-route input below 16px makes iOS Safari zoom the viewport on focus
   and never zoom back.** The token field and the picker's search box are 16px
   exactly for this reason, not for legibility.
