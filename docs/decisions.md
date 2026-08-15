@@ -226,6 +226,35 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
   `settings.scheme` the single source for every printed URL and for the mDNS
   service type: a record advertising `_http._tcp` for a TLS-only port is a
   routing instruction that is wrong, and it outlives the mistake by its TTL.
+- **The server's keep-alive timeout must stay above the frontend's poll
+  interval.** Uvicorn defaults `timeout_keep_alive` to 5 seconds; every view
+  polls `/api/health` every 10. The server therefore retired each of those
+  connections before the next poll could reuse it, so the dashboard rebuilt a
+  connection — full TLS handshake included — six times a minute, and each
+  retirement raced the browser discarding the same socket from its own pool.
+  That race is where the `WinError 10054` console noise came from. Measured
+  against a real Chromium client on a disposable backend: **12 racing teardowns
+  in 120 seconds at 5s, 1 at 30s, and 0 with no page attached**.
+  `PCMON_KEEPALIVE_TIMEOUT` is 30. The number is not the point — the
+  *relationship* is, and a future poll interval that creeps past it brings the
+  churn straight back, which is what the assertion in `test_proactor.py` is for.
+- **One asyncio traceback is swallowed on purpose, counted, and reported once.**
+  CPython's Proactor transport calls `self._sock.shutdown(SHUT_RDWR)` unguarded
+  in the `finally` of `_call_connection_lost`; when the peer has already reset
+  the socket, that raises `WinError 10054` out of the callback and asyncio
+  prints the whole traceback at ERROR. It arrives after `connection_lost` has
+  been delivered, so nothing is lost to it — the cost is a socket closed at
+  garbage-collection time instead of immediately, because the raise skips the
+  `close()` under it and `Server._clients` is a `WeakSet`. Left alone it prints
+  every few seconds, and a console that cries wolf on a schedule is worse than a
+  quiet one: it teaches the eye to skip the exact place a real fault appears.
+  Raising the `asyncio` logger's level would take the real failures with it, so
+  the filter is narrow instead — that callback, an `OSError`, nothing else, with
+  every unrecognised context passed to the handler that was already installed.
+  The first occurrence is logged with the transport and peer, because *which*
+  socket does this is a fact nothing else in the process can answer, and the
+  running total is on `/api/health` so "is it still happening" stays askable.
+  See `proactor.py`, which carries the measurements that rule out LHM.
 
 ## Frontend
 
@@ -489,3 +518,69 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
   show once their load resolves. If that signal never fires the result is a
   tray icon and no window — which is the blank-window failure the brief opens
   the Electron section by ruling out.
+- **The shell keeps a log file, because a packaged Electron app has no console.**
+  Every warning this process could produce went to `console.warn`, which in the
+  GUI-subsystem binary that is the only build anybody runs has no reader at all.
+  That was survivable while the warnings were about startup — a taken hotkey and
+  an elevated process are both visible in the app anyway — and stopped being
+  survivable when the compact window began losing always-on-top intermittently,
+  because the loudest symptom of that fault was being written to nothing.
+  Catching it then depended on an operator having a PowerShell script running at
+  the right minute, which is not a diagnostic, it is a coin flip. `log.js`
+  appends to `userData/shell.log`, rolls once past 512 KB, and cannot throw —
+  the rule that closing this app must never silence an alert applies to its
+  logger first.
+- **`track()` is separate from `settle()` in the pin keeper, and the split is
+  the same kind as `plan`/`settle`.** `settle` answers "have the windows and the
+  tray been told the truth", which changes when the compact window merely opens
+  or closes. `track` answers "did the thing nothing else can see just happen",
+  which is only ever a demotion and its outcome. One flag serving both would
+  have one of them answering the other's question.
+- **An incident is two lines, not one every five seconds.** A two-minute
+  demotion is 24 ticks; 24 lines saying the window is still not floating would
+  bury the two facts that matter in a transcript of the polling. So: the loss is
+  stated once, the refusals are counted in silence, and the recovery reports how
+  long it took and how many re-asserts were turned down — which is what turns
+  "it comes back after a minute or two" into a number. A loss with no recovery
+  line after it is a window that never came back, and reads as one.
+- **What the log cannot see is itself evidence.** Nothing in this process can
+  read the z-order, so a compact window that keeps `WS_EX_TOPMOST` and is merely
+  *below* another topmost window — a Discord overlay, a game's — produces no
+  line at all. That is not a gap: an occurrence with a `LOST` line and an
+  occurrence with an empty log are the two competing explanations, and they want
+  different fixes (`applyAlwaysOnTop`'s escalation for the first, `moveTop()`
+  for the second). The absence discriminates.
+- **What decides an always-on-top request under a fullscreen game is the
+  foreground, not the level.** This was measured twice in one minute against the
+  same Unreal title, and the two results are what the design now rests on:
+
+  - An **explicit pin press**, arriving by IPC from a window the operator had
+    just clicked in: `floating` refused, `screen-saver` **granted immediately**.
+    The window had by then been demoted for 245 seconds across **51 consecutive
+    refused polite re-asserts**, because a tick may only ever ask at `floating`.
+  - A **launch-time restore**, which shows the window without focusing it:
+    refused at **both** levels. A process that does not hold the foreground is
+    turned down at `screen-saver` too.
+
+  So escalation is not a stronger request that wins, it is a request that only
+  lands from the foreground. `main.js`'s `summonMini` therefore runs *after*
+  `focus()` and only from paths that focus — and never from the `show` event,
+  which fires inside `show()` and so asks from the background. That ordering is
+  the whole mechanism and is trivially easy to undo by moving one line.
+- **A tick may never escalate, and a restore may not either.** The reservation
+  in `pin.js` is against a *timer* asking for `screen-saver` — a readout putting
+  itself over somebody's fullscreen game every five seconds forever — and it
+  stands. The restore is excluded for a different and harder reason: the only
+  way to win it would be to take the foreground from a fullscreen game at logon
+  to put a readout in front of it, which can minimise the game and is worse than
+  the problem being solved. So a restore stays polite and comes back when the
+  game lets go. What changed is that it is no longer *silent*: the `LOST` line
+  and its eventual `REGAINED` say how long it took and how many asks were
+  refused. The decision lives in `pin.planOnShow` rather than in `main.js` so a
+  plain Node test can hold both halves — that a summon escalates, and that a
+  tick still cannot.
+- **Escalation only ever runs from a demoted state**, in `planOnShow` for the
+  same reason `plan()` refuses it: an explicit pin press can have left the
+  window at `screen-saver`, that reads as floating, and asking again at
+  `floating` would demote it — and because *that* request is granted,
+  `isAlwaysOnTop()` stays true and nothing anywhere would report the loss.

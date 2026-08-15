@@ -21,6 +21,7 @@ backend/pcmonitor/
   crash.py       boot time, Kernel-Power 41, gap classification
   export.py      CSV writing: what a null is, what a gap looks like, filenames
   layout.py      per-view dashboard layouts (JSON store, atomic replace)
+  proactor.py    swallows one Windows asyncio teardown traceback, counts it
   app.py         FastAPI, /api/*, /ws, serves frontend/dist with SPA fallback
   sources/       base, lhm, nvml, synthetic, replay
   alerts/        rules.py (model + JSON store), engine.py (state machine),
@@ -28,7 +29,7 @@ backend/pcmonitor/
   static/dev.html  throwaway step-1 harness, now served at /dev only
 backend/tests/   test_parsing.py, test_storage.py, test_alerts.py,
                  test_layout.py, test_auth.py, test_export.py,
-                 test_sources.py — run directly, no pytest
+                 test_sources.py, test_proactor.py — run directly, no pytest
 scripts/firewall.ps1  the one inbound rule: Private profile, LocalSubnet only.
                  Written to be run by a human, elevated. Never run it for them
 
@@ -105,6 +106,9 @@ electron/          The step-7 shell. Zero runtime dependencies; electron and
                    may do about it. **Read the header** — the level a tick is
                    allowed to ask for is the decision; the interval is not
   notifications.js pure: cross-window dedupe + payload sanitising
+  log.js           userData/shell.log: append, roll at 512 KB, never throw.
+                   A packaged app has no console, so this is the only place a
+                   warning survives the session
   store.js         userData/windows.json, atomic replace, debounced
   elevation.js     am I elevated? (absolute whoami.exe — see the traps)
   config.js        PCMON_SHELL_URL, and where a backend might be started from
@@ -120,6 +124,6 @@ electron/          The step-7 shell. Zero runtime dependencies; electron and
                    buildResources is otherwise not packed and the tray reads it
   build/icon.png   512px, for electron-builder to mint the .ico
   tests/           test_geometry, test_health, test_notifications,
-                   test_elevation, test_pin — `npm test`. selftest.js runs
-                   *inside* Electron via `npm run selftest`
+                   test_elevation, test_pin, test_log — `npm test`.
+                   selftest.js runs *inside* Electron via `npm run selftest`
 ```

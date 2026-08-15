@@ -527,3 +527,76 @@ Electron shell.
   session had already shown the two disagreeing about whether a directory
   existed. Where a conclusion depends on process environment or the filesystem,
   the operator's own terminal is the only witness that counts.
+- **The two log lines above an error are not evidence, they are the backdrop.**
+  `ConnectionResetError: [WinError 10054]` out of `_call_connection_lost` was
+  read as the LHM connection dying, because the lines immediately above it are
+  always `GET http://127.0.0.1:8087/data.json "200 OK"`. They are above
+  *everything*: the poll logs at INFO once a second, so it is the most recent
+  line before any event that happens at all. Measured instead — 89 consecutive
+  polls of LHM on a bare Proactor loop with no uvicorn in the process — one
+  keep-alive connection, one local port, zero resets. A client aborting a
+  request against our own server does not produce it either; that surfaces as
+  `WinError 64` on the read and is handled cleanly. The traceback comes from
+  CPython's unguarded `self._sock.shutdown(SHUT_RDWR)`, and is now filtered
+  and counted by `proactor.py`. Silence the log line at 1 Hz before reasoning
+  about what correlates with it, or turn the suspect off and watch.
+- **`console.warn` in a packaged Electron app goes nowhere.** The shell had
+  eight of them — the elevation warning, the taken hotkey, a refused
+  navigation, a refused `start-backend`, a failed load — and every one of them
+  is invisible in the only build anybody runs, because a GUI-subsystem binary
+  has no console attached and Electron does not create one. They are perfectly
+  visible under `npm start`, which is exactly what makes it easy to believe the
+  logging works. Anything that must survive the session goes through `log.js`.
+- **The compact window's caption is `PCMonitor`, not the `PCMonitor mini` that
+  `windows.js` constructs it with** — the page's `document.title` overrides the
+  `BrowserWindow` title as soon as it loads. So does the dashboard's. Any
+  external tool that finds the window by title finds the wrong one or none;
+  identify it by size (the mini is capped well under the dashboard's 1280
+  default) or by HWND. A window enumerator written against the constructed title
+  silently reported "no compact window" while one was on screen.
+- **A minimized window reports 160x28 at -32000,-32000**, not its real size and
+  not zero. A z-order enumerator that filters on zero area keeps every minimized
+  window in the list and reports them as sitting in front of things. Filter on
+  `IsIconic` and on the coordinate, not on the area alone.
+- **A synthetic client proving "this does not happen" proves nothing about a
+  browser.** Five hand-rolled reproductions of the `WinError 10054` teardown —
+  clean close, TLS `close_notify` omitted, RST mid-response, RST mid-WebSocket,
+  and a close timed onto uvicorn's keep-alive boundary — all came back zero.
+  Pointing a real Chromium at the same backend reproduced it on the first try,
+  six times a minute, because the behaviour that matters is the *pool's*: the
+  browser retires idle sockets on its own schedule, which is the half a scripted
+  client does not have. When a synthetic repro comes back clean, that is a fact
+  about the script.
+- **Chromium pools connections per origin, not per tab**, so the teardown rate
+  did not halve when one of two views was closed — it stayed at exactly 6/min.
+  Two windows on one backend churn one pool. Counting tabs to attribute a rate
+  is a dead end; the honest isolation is to detach *every* client and confirm
+  the rate goes to zero, which is what finally pinned it.
+- **`clients` in `/api/health` counts WebSocket subscribers, not connections.**
+  It went 2 → 1 while the connection churn stayed flat, which reads as "the
+  fault is unrelated to clients" and is wrong. The WebSockets are the *stable*
+  connections here — measured at minutes of life — and the churn is entirely in
+  the ordinary HTTP polling beside them.
+- **The constructor is not exempt from the always-on-top refusal, whatever
+  `windows.js` used to say.** The comment there claimed `alwaysOnTop: true` in
+  the `BrowserWindow` options is granted even under a fullscreen game, because
+  the style is applied at creation rather than requested afterwards. A second
+  game falsified it: the shell logged the compact window as already demoted
+  within one second of launch, straight out of that constructor. The original
+  measurement was probably right about the game it was taken against, which is
+  the trap — "measured" is not "measured against every case", and a claim about
+  what Windows will refuse is exactly the kind that varies by what is in front.
+- **`setAlwaysOnTop(true, "screen-saver")` is refused to a process that does not
+  hold the foreground**, so escalation is not simply "the stronger request that
+  works". Measured twice in one minute against the same fullscreen Unreal title:
+  granted immediately when it came from a window the operator had just clicked
+  in, refused at *both* levels on the launch-time restore that shows the window
+  without focusing it. Any always-on-top measurement that does not say whether
+  the asking process had the foreground has not recorded the variable that
+  decides it.
+- **`BrowserWindow.show()` emits `show` synchronously, before the `focus()` on
+  the line after it.** A handler on that event therefore runs while the process
+  is still in the background — which is exactly when the escalation above is
+  refused. An assert that must happen "when the window is summoned" belongs in
+  the summon path after the focus call, not on the event that looks like it
+  means the same thing.
