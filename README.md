@@ -234,7 +234,9 @@ env-var only:
 | `PCMON_HOST` | `0.0.0.0` | **Falls back to `127.0.0.1` with no token set** — see [Getting a phone on it](#getting-a-phone-on-it) |
 | `PCMON_AUTH_TOKEN` | unset | Shared bearer token. Unset means loopback-only; nothing is generated for you |
 | `PCMON_AUTH_ALLOW_LOOPBACK` | `true` | `false` demands the token from 127.0.0.1 too |
-| `PCMON_MDNS` | `true` | Publishes `pcmonitor.local` and an `_http._tcp` service. Never fatal |
+| `PCMON_SSL_CERTFILE` | unset | TLS certificate. Setting this makes the port **HTTPS-only** — every `http://` URL to it stops answering. See [Installing it as an app](#installing-it-as-an-app) |
+| `PCMON_SSL_KEYFILE` | unset | Private key for the above. **Both or neither**: half a pair logs the missing half and serves plain HTTP rather than refusing to start |
+| `PCMON_MDNS` | `true` | Publishes `pcmonitor.local` and an `_http._tcp` service — `_https._tcp` when serving TLS. Never fatal |
 | `PCMON_MDNS_HOSTNAME` | `pcmonitor` | The name before `.local` |
 | `PCMON_MDNS_ADDRESS` | auto | Pins the advertised address; auto picks the one the routing table would use |
 | `PCMON_FRONTEND_DIST` | `frontend/dist` | Built React bundle served from `/`. Missing is not an error — `/` falls back to the step-1 page |
@@ -994,14 +996,105 @@ request afterwards.
 
 `pcmonitor.local` is published by the backend over mDNS along with an
 `_http._tcp` service, so a phone bookmark survives a DHCP lease change.
-Confirmed working from this machine. **Nothing is advertised while the backend
-is bound to loopback**, even with `PCMON_MDNS=true`: the record points at this
-machine's LAN address, and publishing it while nothing listens there is a name
-that resolves and then hangs — which is what a backend that fell back for want
-of a token would otherwise announce about itself. Windows 10+ and iOS resolve `.local`
-natively; **Android's support is patchy outside apps that do their own
-discovery**, so the IP address is printed at startup too and remains the answer
-that always works.
+**Nothing is advertised while the backend is bound to loopback**, even with
+`PCMON_MDNS=true`: the record points at this machine's LAN address, and
+publishing it while nothing listens there is a name that resolves and then
+hangs — which is what a backend that fell back for want of a token would
+otherwise announce about itself.
+
+**The name does not work from this machine's phone, and the earlier claim that
+it was "confirmed working" was wrong.** What had been confirmed was
+`pcmonitor.local` resolving *from this machine*, over loopback, which WFP
+exempts from filtering — a test that could not fail and therefore proved
+nothing about the phone. Two separate things were in the way, and neither was
+visible from here:
+
+- Inbound UDP 5353 was blocked for `python.exe`, so the responder never heard
+  the query. The built-in `mDNS (UDP-In)` rules are scoped to `svchost.exe` and
+  do not cover it. See [docs/traps.md](docs/traps.md).
+- **Chrome on Android does not resolve `.local` at all**, regardless of the
+  responder. This was measured, not inferred.
+
+So on Android the name is not the answer and no firewall rule makes it one.
+Windows 10+ and iOS do resolve `.local` natively, and the rule is worth having
+for those. **The IP address remains the answer that always works** — pin it
+with a DHCP reservation and the bookmark is as durable as the name would have
+been. It is printed at startup for this reason.
+
+### Installing it as an app
+
+Optional, and off by default. The page already carries a web manifest and icons
+([index.html](frontend/index.html)), but a browser only offers to *install* a
+page as a standalone app from a **secure context** — and Chrome on Android will
+not do it over plain HTTP. Without TLS you get a home-screen shortcut that opens
+in a browser tab with the address bar; with it you get the dashboard on its own.
+
+That is the entire reason TLS exists here. It is not secrecy: the token already
+closes the data and none of this leaves the LAN.
+
+**1. Issue a certificate for the LAN address.** [mkcert](https://github.com/FiloSottile/mkcert)
+issues one carrying an IP in its SANs, signed by a local CA, so a private
+address becomes a secure context with no public DNS and no real authority
+involved:
+
+```bash
+mkcert -cert-file "$env:LOCALAPPDATA\PCMonitor\certs\pcmonitor.pem" -key-file "$env:LOCALAPPDATA\PCMonitor\certs\pcmonitor-key.pem" <lan-ip> pcmonitor.local localhost 127.0.0.1 ::1
+```
+
+Create that directory first — mkcert does not create parents. Keep the key out
+of the repo. `localhost` and `127.0.0.1` belong in the list so the Electron
+shell validates against the same certificate.
+
+**2. Install mkcert's root CA on the phone.** `mkcert -CAROOT` gives the path;
+transfer `rootCA.pem` and add it under Android's *Encryption & credentials →
+Install a certificate → CA certificate*. Two consequences worth accepting
+deliberately: Android shows a standing "network may be monitored" notice while a
+user CA is present, and that CA can vouch for anything it signs on that phone.
+
+**3. Point the backend at the pair**, in `backend/.env`:
+
+```
+PCMON_SSL_CERTFILE=C:/Users/you/AppData/Local/PCMonitor/certs/pcmonitor.pem
+PCMON_SSL_KEYFILE=C:/Users/you/AppData/Local/PCMonitor/certs/pcmonitor-key.pem
+```
+
+**4. Move the shell with it.** The shell reads `process.env` only — it has no
+`.env` and, installed under `%LOCALAPPDATA%\Programs\`, no way to find the
+checkout's. One `setx` persists in `HKCU\Environment` and is inherited by every
+future logon launch:
+
+```bash
+setx PCMON_SHELL_URL https://127.0.0.1:8088
+```
+
+If that variable ever goes missing the shell falls back to `http://127.0.0.1:8088`
+and reports an unreachable backend — which points at the backend rather than at
+the missing variable. It cannot show stale or wrong data, so it is an annoyance
+rather than a correctness problem, but it is worth recognising.
+
+**This is a cutover, not an addition.** The port becomes HTTPS-only the moment
+the pair is set; every `http://` URL to it stops answering at once, including
+existing phone bookmarks and any home-screen shortcut, which must be re-added.
+Serving both schemes would need a reverse proxy in front of *one* backend —
+never a second instance, which would put two recorders on one `history.db`.
+
+Verify in this order, because each step isolates one failure:
+
+| Check | Proves |
+|---|---|
+| Padlock is clean on the phone | The CA is trusted and the cert covers that address |
+| **Numbers are moving**, not just the page loading | `wss://` and the `Origin` check both hold — this is the one that fails silently |
+| Chrome offers "Install app", not "Add to Home screen" | The point of the exercise |
+| Shell reconnects; `/api/health` still 200 from loopback | Nothing on this machine regressed |
+
+Rolling back is deleting those two `.env` lines and restarting. Neither the
+frontend nor the shell needs a code change: the socket scheme is derived from
+`location.protocol`, and Electron 40's bundled Node reads the Windows trust
+store, so the health probe validates a mkcert certificate without help. Both
+were measured rather than assumed.
+
+The certificate expires in about 27 months; the mkcert CA lasts ten years. When
+the page stops loading on a date that means nothing to you, it is the leaf.
 
 ### What the token does and does not cover
 
@@ -1070,7 +1163,7 @@ through the loopback exemption:
 | `GET /api/health` from `<lan-ip>`, no token | 401 with `WWW-Authenticate` |
 | …with a wrong token | 401 |
 | …with the right token | 200 |
-| `GET /api/health` via `http://pcmonitor.local:8088` | 200 — the published mDNS record resolves |
+| `GET /api/health` via `http://pcmonitor.local:8088` | 200 — **from this machine only, and therefore worthless as evidence.** Loopback is exempt from WFP filtering, so this answers whether or not anything on the network can resolve that name. It could not fail. The phone was the only witness that counted, and it said no — see [Getting a phone on it](#getting-a-phone-on-it) |
 | `GET /m` from the LAN, no token | 200 — the page loads so the token can be typed |
 | `ws://<lan-ip>:8088/ws`, no token or a wrong one | `{"error":"unauthorized"}` then close **1008** |
 | …with the token in the query | snapshot of 261 sensors, then frames |
@@ -1726,7 +1819,10 @@ error anywhere.
   nothing, so the launcher prints the command to run by hand instead of showing
   a button that would fail. Point `PCMON_SHELL_BACKEND_DIR` at the checkout's
   `backend/` directory if you want the button. `PCMON_SHELL_URL` moves the
-  whole shell to another address — `http://pcmonitor.local:8088`, say.
+  whole shell to another address — `http://pcmonitor.local:8088`, say, or
+  `https://127.0.0.1:8088` if the backend is serving TLS, which it must be told
+  about explicitly because it reads `process.env` and nothing else. See
+  [Installing it as an app](#installing-it-as-an-app).
 - **Window positions live in `%APPDATA%\PCMonitor\windows.json`** and are
   deliberately *not* removed by the uninstaller. Channel selections are on the
   backend, as layouts, and are not the installer's business either way.

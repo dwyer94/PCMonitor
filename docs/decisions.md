@@ -203,6 +203,29 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
   produced a critical alert and a resolution every re-arm period, forever. The
   hysteresis on the *rule* cannot help, because the gate is evaluated before the
   target is even read.
+- **TLS is opt-in, and it is not here for secrecy.** The token closed the data
+  long before a certificate was an option, and nothing here leaves the LAN. The
+  one thing HTTPS buys is a **secure context**, which is what a browser requires
+  before it will offer to *install* a page as a standalone app — Chrome on
+  Android refuses over plain HTTP, leaving a home-screen shortcut that opens in
+  a browser tab. `PCMON_SSL_CERTFILE` and `PCMON_SSL_KEYFILE` are unset by
+  default because that is what a fresh clone should serve, and because setting
+  them makes the port HTTPS-*only*: it is a cutover, and every `http://` URL to
+  it — the shell's, the phone's bookmark — stops answering at the same instant.
+  Serving both would need a reverse proxy in front of one backend, never a
+  second instance, which would put two recorders on one `history.db`.
+- **`guard_tls` falls back to plain HTTP rather than refusing to start**, for
+  the same reason `guard_bind` falls back to loopback: this process exists to be
+  running and recording when something goes wrong, so a wrong path in a `.env`
+  file must not be what stops it. It is loud about it and names which half it
+  could not use. The failure it exists to prevent is the quiet one — a process
+  that starts HTTP while the operator believes it is HTTPS leaves every bookmark
+  timing out, which from a phone is indistinguishable from a dead backend and
+  sends you to inspect the machine rather than the two paths that are wrong. The
+  same reasoning puts the check *before* `--new-token` prints a URL, and makes
+  `settings.scheme` the single source for every printed URL and for the mDNS
+  service type: a record advertising `_http._tcp` for a TLS-only port is a
+  routing instruction that is wrong, and it outlives the mistake by its TTL.
 
 ## Frontend
 

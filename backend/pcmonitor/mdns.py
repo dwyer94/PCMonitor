@@ -10,9 +10,11 @@ Two records are published, and they do different jobs:
 
 * an **address record for ``pcmonitor.local``**, which is what makes the URL
   work at all; and
-* an **``_http._tcp`` service**, which is what makes it show up in a network
-  browser and in step 7's Electron shell if it ever wants to find the backend
-  rather than assume it.
+* an **``_http._tcp`` service** — ``_https._tcp`` when the port is serving TLS,
+  because the record is a routing instruction and one naming the wrong scheme
+  is worse than none — which is what makes it show up in a network browser and
+  in step 7's Electron shell if it ever wants to find the backend rather than
+  assume it.
 
 **Nothing here is allowed to be fatal.** Port 5353 is shared infrastructure —
 Windows runs its own responder, and so does anything Bonjour-derived that is
@@ -71,6 +73,7 @@ class MDNSAdvertiser:
         enabled: bool = True,
         address: str | None = None,
         service_name: str = "PCMonitor",
+        tls: bool = False,
     ) -> None:
         # `pcmonitor`, `pcmonitor.local` and `pcmonitor.local.` are all things
         # a person reasonably writes in a config file, and zeroconf wants the
@@ -80,6 +83,11 @@ class MDNSAdvertiser:
         self.enabled = enabled
         self.address = address
         self.service_name = service_name
+        # A browser that follows this record has to arrive on the scheme the
+        # port actually speaks. Advertising _http._tcp for a TLS-only port sends
+        # it to a URL that cannot connect, and the record outlives the mistake
+        # by its TTL.
+        self.tls = tls
         self.error: str | None = None
         self.registered = False
         self._zeroconf: Any = None
@@ -88,6 +96,10 @@ class MDNSAdvertiser:
     @property
     def fqdn(self) -> str:
         return f"{self.hostname}.local"
+
+    @property
+    def service_type(self) -> str:
+        return "_https._tcp.local." if self.tls else "_http._tcp.local."
 
     def start(self) -> None:
         if not self.enabled:
@@ -108,8 +120,8 @@ class MDNSAdvertiser:
         try:
             self._zeroconf = Zeroconf()
             self._info = ServiceInfo(
-                "_http._tcp.local.",
-                f"{self.service_name}._http._tcp.local.",
+                self.service_type,
+                f"{self.service_name}.{self.service_type}",
                 addresses=[socket.inet_aton(address)],
                 port=self.port,
                 # The path is advertised so a browser that follows the service
@@ -153,5 +165,6 @@ class MDNSAdvertiser:
             "registered": self.registered,
             "hostname": self.fqdn if self.enabled else None,
             "address": self.address,
+            "service": self.service_type if self.enabled else None,
             "error": self.error,
         }

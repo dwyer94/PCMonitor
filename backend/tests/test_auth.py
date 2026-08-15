@@ -14,13 +14,15 @@ from __future__ import annotations
 
 import logging
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from pcmonitor.__main__ import guard_bind  # noqa: E402
+from pcmonitor.__main__ import guard_bind, guard_tls  # noqa: E402
+from pcmonitor.config import Settings  # noqa: E402
 from pcmonitor.auth import (  # noqa: E402
     RedactTokenFilter,
     TokenAuth,
@@ -438,6 +440,70 @@ def test_primary_address_picks_a_routable_interface():
     # switch. gethostbyname would return whichever the resolver felt like.
     address = primary_address()
     assert address is None or not address.startswith("127."), address
+
+
+# --- TLS ------------------------------------------------------------------
+#
+# The property under test is not "TLS works" — uvicorn and OpenSSL own that.
+# It is that this process never *believes* it is serving TLS when it is not.
+# Every failure below ends with the operator holding an https:// URL that will
+# never connect, which from a phone is indistinguishable from a dead backend.
+
+
+def test_tls_unset_serves_plain_http():
+    assert guard_tls(None, None) == (None, None)
+
+
+def test_tls_half_configured_falls_back():
+    with tempfile.TemporaryDirectory() as d:
+        real = Path(d) / "cert.pem"
+        real.write_text("x", encoding="utf-8")
+        # Either half alone is a mistake, not a partial success.
+        assert guard_tls(real, None) == (None, None)
+        assert guard_tls(None, real) == (None, None)
+
+
+def test_tls_missing_files_fall_back():
+    with tempfile.TemporaryDirectory() as d:
+        cert = Path(d) / "absent.pem"
+        key = Path(d) / "absent-key.pem"
+        assert guard_tls(cert, key) == (None, None)
+
+
+def test_tls_directory_is_not_a_certificate():
+    # is_file(), not exists(): a path pointing at the certs *folder* is the
+    # likeliest typo of all and exists() would wave it through to OpenSSL.
+    with tempfile.TemporaryDirectory() as d:
+        assert guard_tls(Path(d), Path(d)) == (None, None)
+
+
+def test_tls_complete_pair_is_used():
+    with tempfile.TemporaryDirectory() as d:
+        cert = Path(d) / "cert.pem"
+        key = Path(d) / "key.pem"
+        cert.write_text("x", encoding="utf-8")
+        key.write_text("y", encoding="utf-8")
+        assert guard_tls(cert, key) == (cert, key)
+
+
+def test_settings_scheme_follows_the_pair():
+    plain = Settings(_env_file=None, ssl_certfile=None, ssl_keyfile=None)
+    assert plain.tls is False
+    assert plain.scheme == "http"
+
+    secure = Settings(_env_file=None, ssl_certfile=Path("c.pem"), ssl_keyfile=Path("k.pem"))
+    assert secure.tls is True
+    assert secure.scheme == "https"
+
+
+def test_mdns_service_type_follows_tls():
+    plain = MDNSAdvertiser("pcmonitor", 8088)
+    assert plain.service_type == "_http._tcp.local."
+    assert plain.to_dict()["service"] == "_http._tcp.local."
+
+    secure = MDNSAdvertiser("pcmonitor", 8088, tls=True)
+    assert secure.service_type == "_https._tcp.local."
+    assert secure.to_dict()["service"] == "_https._tcp.local."
 
 
 # --------------------------------------------------------------------------

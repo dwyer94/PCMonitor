@@ -53,6 +53,27 @@ class Settings(BaseSettings):
     # to require it everywhere anyway.
     auth_allow_loopback: bool = True
 
+    # --- TLS --------------------------------------------------------------
+    # Unset means plain HTTP, which is what this served for its whole life and
+    # what it falls back to if either half of the pair is wrong. Both must be
+    # set together — see `guard_tls` in __main__ for why that is checked rather
+    # than trusted.
+    #
+    # HTTPS is here for exactly one reason, and it is not secrecy: the token
+    # already closes the data, and this never leaves the LAN. A browser only
+    # offers to *install* a page as an app from a secure context, and Chrome on
+    # Android will not do it over plain HTTP — so the phone gets a bookmark in a
+    # browser tab instead of the standalone dashboard. mkcert issues a cert
+    # carrying this machine's LAN address in its SANs, signed by a CA already
+    # installed on the phone, which makes a private address a secure context
+    # with no public DNS and no real certificate authority involved.
+    #
+    # Consequence worth stating plainly: setting these makes the port
+    # HTTPS-*only*. Every `http://` URL to it stops answering at the same
+    # moment, including the shell's and any existing phone bookmark.
+    ssl_certfile: Path | None = None
+    ssl_keyfile: Path | None = None
+
     # --- mDNS -------------------------------------------------------------
     # Publishes `pcmonitor.local` plus an _http._tcp service, so a phone
     # bookmark survives a DHCP lease change. Never fatal: a failure here costs
@@ -246,6 +267,21 @@ class Settings(BaseSettings):
     @property
     def data_dir(self) -> Path:
         return DATA_DIR
+
+    @property
+    def tls(self) -> bool:
+        """Whether this process is serving TLS.
+
+        Read *after* `guard_tls` has run, which clears both fields back to None
+        if the pair is unusable. Anything asking this question — the startup
+        banner, the printed phone URL, the advertised mDNS service type — is
+        asking what the browser will actually see, not what was configured.
+        """
+        return self.ssl_certfile is not None and self.ssl_keyfile is not None
+
+    @property
+    def scheme(self) -> str:
+        return "https" if self.tls else "http"
 
 
 settings = Settings()

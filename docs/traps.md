@@ -463,3 +463,38 @@ Electron shell.
   for a quoting bug that is not there. `pwsh` 7 assumes UTF-8 and parses the
   same file fine, which is what makes it confusing. Save with a BOM, or keep the
   script ASCII as `firewall.ps1` happens to be.
+- **A Windows Firewall Block rule beats an Allow rule no matter how either is
+  scoped**, and dismissing the "Windows Security Alert" popup writes one. There
+  is no "more specific rule wins": scoping decides whether a rule *matches* a
+  packet, and among matching rules the action decides, with Block winning. So
+  the correct, port-scoped `PCMonitor` rule from `firewall.ps1` was silently
+  useless for three days behind two rules named `python.exe` — inbound Block,
+  Private, **all ports**, TCP and UDP — created by `svchost.exe` at 17:40 on
+  08-11 when a popup naming a bare interpreter was cancelled. Their rule `Name`
+  is the giveaway: `TCP Query User{GUID}<path>`, a shape `New-NetFirewallRule`
+  never produces. `-Action Allow` cannot argue with them; they must be removed
+  or disabled. Find them with
+  `Get-NetFirewallRule -Direction Inbound -Action Block | Where-Object { ($_ | Get-NetFirewallApplicationFilter).Program -eq '<path>' }`.
+- **Loopback is exempt from WFP filtering, so no test run from this machine can
+  prove anything about the network.** This is the same "the test cannot fail"
+  problem already noted for the firewall block rule, and it went on to invalidate
+  a different claim: `pcmonitor.local` was recorded as "confirmed working"
+  because it resolved *here*. It had never once resolved from the phone. Two
+  causes, neither visible locally — inbound UDP 5353 was blocked for
+  `python.exe` (the built-in `mDNS (UDP-In)` rules are scoped to `svchost.exe`
+  and do not cover a Python responder), and **Chrome on Android does not resolve
+  `.local` at all**. The witness for anything on the LAN path is the LAN device.
+- **`Test-Path` returns true for a file, so it cannot tell you a directory
+  exists.** Use `-PathType Container` or `[System.IO.Directory]::Exists()`.
+  Worth pairing with the reverse habit: when a shell and an operator disagree
+  about whether a path exists, suspect the tooling's view before either party's
+  memory.
+- **Node's `fetch` in the Electron main process trusts the Windows certificate
+  store**, so a mkcert-issued certificate needs no `NODE_EXTRA_CA_CERTS` and no
+  switch to `net.fetch`. This is worth writing down mainly because the opposite
+  is the well-known answer — Node historically shipped its own CA list — and it
+  was measured rather than assumed: Electron 40.10.6 / Node 24.15.0, both
+  `globalThis.fetch` and `net.fetch` returning 200 against a loopback server
+  using the cert. A downgrade could regress it, and the symptom would be nasty:
+  `health.probe` throws, `classify` returns `down`, and `down` is the one verdict
+  that offers to start a **second** backend against the same `history.db`.

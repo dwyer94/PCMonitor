@@ -363,6 +363,7 @@ def create_app() -> FastAPI:
         enabled=settings.mdns and on_lan,
         address=settings.mdns_address,
         service_name=settings.mdns_service_name,
+        tls=settings.tls,
     )
     state: dict[str, Any] = {
         "poller": None,
