@@ -50,6 +50,7 @@ from .layout import (
 )
 from .models import Frame
 from .poller import Poller
+from .proactor import install as install_teardown_filter
 from .recorder import Recorder
 from .sources.base import Source
 from .sources.lhm import LHMSource
@@ -372,10 +373,18 @@ def create_app() -> FastAPI:
         "engine": None,
         "rules": None,
         "layouts": None,
+        "teardown_noise": None,
     }
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
+        # First, before anything opens a socket. Narrows asyncio's exception
+        # handler to hide one specific Windows teardown traceback that means
+        # nothing and drowns out the ones that do — see proactor.py, which
+        # carries the measurement and the argument.
+        noise, restore_handler = install_teardown_filter(asyncio.get_running_loop())
+        state["teardown_noise"] = noise
+
         sources, resolved = await build_sources()
         recorder = Recorder(settings.record_path, settings.record)
         store = HistoryStore(
@@ -493,6 +502,15 @@ def create_app() -> FastAPI:
             # still gets its event queued before the writer is told to stop.
             await engine.stop()
             await asyncio.to_thread(store.close)
+            # Last, so anything that goes wrong in the shutdown above is still
+            # reported through the narrowed handler rather than the raw one.
+            if noise.count:
+                log.info(
+                    "swallowed %d Windows socket-teardown error(s) this run (%s)",
+                    noise.count,
+                    noise.first,
+                )
+            restore_handler()
 
     app.router.lifespan_context = lifespan
 
@@ -617,6 +635,11 @@ def create_app() -> FastAPI:
                 "mdns": mdns.to_dict(),
             },
             "health": poller.health.to_dict() if poller else None,
+            # Counted rather than logged, so "is that still happening" has an
+            # answer that does not depend on the console. See proactor.py.
+            "socket_teardown": (
+                state["teardown_noise"].to_dict() if state.get("teardown_noise") else None
+            ),
             "history": (
                 {
                     "enabled": store.enabled,

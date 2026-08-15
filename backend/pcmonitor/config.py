@@ -36,6 +36,25 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8088
 
+    # How long an idle connection is held open before the server retires it.
+    #
+    # **Raised from uvicorn's default of 5 because that default was below the
+    # page's polling interval, and the gap was expensive.** Every view polls
+    # `/api/health` every 10 seconds; at a 5-second keep-alive the server
+    # retired each of those connections before the next poll could reuse it, so
+    # the dashboard rebuilt a connection — TLS handshake and all — six times a
+    # minute, and each retirement raced the client discarding the same socket.
+    # Measured against a real Chromium client: 12 racing teardowns in 120
+    # seconds at 5s, and 1 at 30s. Each of those was a `WinError 10054`
+    # traceback on the console — see `proactor.py`, which handles the ones that
+    # remain, because the race is narrowed here rather than closed.
+    #
+    # The number that matters is the *relationship*: this must stay comfortably
+    # above the frontend's poll interval or the churn comes straight back. It
+    # costs a handful of idle sockets held for 30 seconds instead of 5, which
+    # on a single-user LAN backend is nothing.
+    keepalive_timeout: int = 30
+
     # --- authentication ---------------------------------------------------
     # One shared bearer token, entered once on the phone. No token means no LAN
     # bind (see above), so the default of None is not an unprotected default —

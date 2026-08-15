@@ -245,6 +245,7 @@ env-var only:
 | `PCMON_LHM_STARTUP_WAIT` | `30.0` | How long `auto` keeps probing before falling back. `0` falls back on the first failure, which is what a machine with no LHM installed wants |
 | `PCMON_ENABLE_NVML` | `true` | |
 | `PCMON_STALE_POLLS` | `10` | Identical polls before a source is called `frozen` |
+| `PCMON_KEEPALIVE_TIMEOUT` | `30` | Seconds an idle connection is held. Must stay above the frontend's 10s health poll, or every poll rebuilds a connection — uvicorn's own default of `5` is below it and cost six TLS handshakes a minute |
 | `PCMON_AMBIENT_SENSOR_KEY` | unset | Pins inlet air; see the open question below |
 | **History** | | |
 | `PCMON_HISTORY` | `true` | `false` disables persistence entirely; `/api/history` then 503s |

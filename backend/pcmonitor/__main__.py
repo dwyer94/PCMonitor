@@ -174,6 +174,10 @@ def main() -> None:
         port=settings.port,
         reload=args.reload,
         log_level=args.log_level,
+        # Above the frontend's 10-second health poll on purpose; uvicorn's
+        # default of 5 is below it, which made every poll build a fresh
+        # connection and retire one. See the setting for the measurement.
+        timeout_keep_alive=settings.keepalive_timeout,
         # str() because uvicorn passes these to ssl.SSLContext.load_cert_chain,
         # which predates PathLike on some builds. None for both is uvicorn's
         # own default and is what keeps this plain HTTP.
