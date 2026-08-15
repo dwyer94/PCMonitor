@@ -506,6 +506,20 @@ Electron shell.
   `error.cause.code` away the whole time. When a diagnostic string is the only
   thing an operator gets, do not throw away the field that distinguishes the
   cases.
+- **`asar extract-file` writes into the current directory**, so verifying a
+  build from inside `electron/` overwrites the source file you are checking
+  against. `npx asar extract-file app.asar package.json` run there replaced the
+  real manifest with the packaged one — which electron-builder strips of
+  `scripts` and `devDependencies`, so `npm test`, `npm run dist` and the Electron
+  version pin all vanish at once, and `git diff` is the only thing that shows it.
+  Extract the whole archive to a scratch directory with `npx asar extract
+  <asar> <dir>` and read it there. Note this sits directly on top of the advice
+  two entries up to verify builds by extracting the asar: the practice is right,
+  the obvious way of doing it is destructive.
+- **Grepping an `.asar` directly gives false negatives.** `Select-String` over
+  the binary reported `probeFetch` present and `net.fetch` absent from the same
+  file, six lines apart. It is a JSON header followed by concatenated file
+  bodies with no line structure worth the name. Extract, then search the files.
 - **Do not trust an agent's shell as a witness for the operator's session.**
   Every measurement run through Claude Code's tools said Node validated the
   mkcert certificate and returned 200; the identical script run by the operator
