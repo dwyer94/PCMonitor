@@ -46,6 +46,7 @@ files:
   - geometry.js
   - health.js
   - notifications.js
+  - log.js
   - store.js
   - elevation.js
   - config.js

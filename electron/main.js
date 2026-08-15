@@ -18,6 +18,7 @@ const backend = require("./backend");
 const config = require("./config");
 const geometry = require("./geometry");
 const health = require("./health");
+const logger = require("./log");
 const notifications = require("./notifications");
 const pin = require("./pin");
 const windows = require("./windows");
@@ -189,10 +190,10 @@ function applyAlwaysOnTop(window, on) {
 
   window.setAlwaysOnTop(true, "screen-saver");
   const granted = window.isAlwaysOnTop();
-  console.warn(
+  logger.write(
     granted
-      ? "[pcmonitor] floating always-on-top was refused; granted at the screen-saver level"
-      : "[pcmonitor] always-on-top was refused at both levels; the window will not float",
+      ? "floating always-on-top was refused; granted at the screen-saver level"
+      : "always-on-top was refused at both levels; the window will not float",
   );
   return granted;
 }
@@ -222,7 +223,49 @@ function keepMiniPinned() {
   if (level) window.setAlwaysOnTop(true, level);
 
   const settled = present && !window.isDestroyed() ? window.isAlwaysOnTop() : null;
+  // Written down before it is broadcast, because the broadcast is transient and
+  // this is the only record that survives the session. `track` speaks on a
+  // transition and stays silent on the ticks between — see `pin.js`.
+  const note = pinKeeper.track({ before: floating, asked: level, after: settled });
+  if (note) logger.write(note);
   if (pinKeeper.settle(settled)) broadcast();
+}
+
+/** Bring the compact window to the front because somebody asked for it.
+ *
+ * **Called only after `focus()`, and the ordering is the entire mechanism.**
+ * Measured on 2026-08-14 against a fullscreen Unreal title, both cases in the
+ * same minute of the same session:
+ *
+ * - Launch-time restore, which shows the window without focusing it: the
+ *   escalation to `screen-saver` was **refused**, and so was `floating` — the
+ *   log line reads "refused at both levels".
+ * - An explicit pin press, which arrives by IPC from a window the operator has
+ *   just clicked in: `floating` refused, `screen-saver` **granted
+ *   immediately**, and the window came back after 245 seconds and 51 refused
+ *   polite re-asserts.
+ *
+ * So the thing that decides it is not the level, it is whether this process
+ * holds the foreground when it asks. That is why this is a separate function
+ * called from the summon paths rather than a handler on the `show` event: the
+ * event fires inside `show()`, which is *before* `focus()`, and asserting there
+ * asks from the background and is turned down.
+ *
+ * **The launch-time restore deliberately does not call this.** Winning that
+ * case would mean taking the foreground from a fullscreen game at logon to put
+ * a readout in front of it, which is worse than the problem — it can minimise
+ * the game. So a restore stays polite, the keeper keeps asking at `floating`,
+ * and the window comes back when the game lets go. What changed is that it is
+ * no longer silent about it: the `LOST` line and its eventual `REGAINED` say
+ * how long it took.
+ */
+function summonMini(window) {
+  if (!window || window.isDestroyed()) return;
+  const { escalate } = pin.planOnShow({
+    preferred: store.get("miniAlwaysOnTop") !== false,
+    floating: window.isAlwaysOnTop(),
+  });
+  if (escalate) applyAlwaysOnTop(window, true);
 }
 
 function shellState(contents) {
@@ -346,7 +389,7 @@ async function createMainWindow() {
   window.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 /* ERR_ABORTED, a navigation we replaced */) return;
     if (url.startsWith("file://")) return; // the launcher itself failing; nowhere to fall back to
-    console.warn(`[pcmonitor] load failed (${code} ${description}) — showing the launcher`);
+    logger.write(`load failed (${code} ${description}) — showing the launcher`);
     showLauncher(`${description} while loading ${url}`);
   });
 
@@ -385,7 +428,10 @@ async function createMainWindow() {
 async function openMini({ focus = true } = {}) {
   if (state.mini && !state.mini.isDestroyed()) {
     state.mini.show();
-    if (focus) state.mini.focus();
+    if (focus) {
+      state.mini.focus();
+      summonMini(state.mini);
+    }
     return state.mini;
   }
 
@@ -394,7 +440,7 @@ async function openMini({ focus = true } = {}) {
   // backend is down is one more than the fact deserves.
   const result = await health.probe(ORIGIN, probeFetch);
   if (!health.shouldLoadApp(result.verdict)) {
-    console.warn("[pcmonitor] not opening /mini: the backend is not answering");
+    logger.write("not opening /mini: the backend is not answering");
     if (state.main && !state.main.isDestroyed()) {
       state.main.show();
       state.main.focus();
@@ -407,7 +453,12 @@ async function openMini({ focus = true } = {}) {
   const reveal = () => {
     if (window.isDestroyed()) return;
     window.show();
-    if (focus) window.focus();
+    if (focus) {
+      window.focus();
+      // After the focus, never before it — `summonMini` explains why that is
+      // the difference between granted and refused.
+      summonMini(window);
+    }
   };
   // Same reasoning as the main window: `ready-to-show` is the tidy path, the
   // load completing is the guarantee.
@@ -421,10 +472,8 @@ async function openMini({ focus = true } = {}) {
   });
   window.on("show", () => {
     store.set({ miniOpen: true });
-    // Being summoned is itself a moment the operator wants this window in
-    // front, so the timer's next tick is not made to wait for. Free of the
-    // reservation `pin.js` argues for, too: this only runs when somebody has
-    // just asked for the window, and it still asks politely.
+    // Politely, and only politely. The escalation lives in `summonMini`, which
+    // runs after `focus()` — see there for why the ordering is the whole thing.
     keepMiniPinned();
   });
   window.webContents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
@@ -456,6 +505,7 @@ async function toggleMini() {
     } else {
       state.mini.show();
       state.mini.focus();
+      summonMini(state.mini);
     }
     return;
   }
@@ -567,11 +617,11 @@ function registerIpc() {
    * guard inside the thing being guarded is not a guard. */
   ipcMain.handle("shell:start-backend", (event) => {
     if (!event.sender.getURL().startsWith("file://")) {
-      console.warn("[pcmonitor] refused start-backend from a remote page");
+      logger.write("refused start-backend from a remote page");
       return { started: false, detail: "not permitted from this page" };
     }
     const result = backend.startBackend();
-    console.log(`[pcmonitor] start backend: ${result.detail}`);
+    logger.write(`start backend: ${result.detail}`);
     return result;
   });
 
@@ -654,11 +704,14 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     state.elevated = isElevated();
+    // One line per launch, so a log covering an incident says which build was
+    // running and whether it was elevated without anyone having to remember.
+    logger.write(`shell ${app.getVersion()} started (packaged: ${app.isPackaged})`);
     if (state.elevated) {
       // Said here as well as on the titlebar. Only LHM needs Administrator;
       // this process makes HTTP calls to loopback.
-      console.warn(
-        "[pcmonitor] this shell is running ELEVATED. Only Libre Hardware Monitor needs " +
+      logger.write(
+        "this shell is running ELEVATED. Only Libre Hardware Monitor needs " +
           "Administrator — restart this app as a normal user.",
       );
     }
@@ -673,7 +726,7 @@ if (!app.requestSingleInstanceLock()) {
       // and the titlebar button both still summon `/mini`. `shellState`
       // reports null so the UI can say so rather than advertise a key that
       // does nothing.
-      console.warn(`[pcmonitor] could not register ${HOTKEY}; something else has it`);
+      logger.write(`could not register ${HOTKEY}; something else has it`);
     }
 
     if (process.argv.includes("--selftest")) {

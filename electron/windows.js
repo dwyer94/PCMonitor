@@ -171,14 +171,26 @@ function createMain(store, origin) {
  * exclusive-fullscreen game". That was measured and it is wrong.** With a
  * fullscreen game holding the foreground, a runtime request at `floating` is
  * refused — the `WS_EX_TOPMOST` bit never appears — while the same request at
- * `screen-saver` is granted. Constructing the window with `alwaysOnTop: true`,
- * as here, is granted at `floating`: the style is applied when the window is
- * created rather than requested afterwards, and that path is not subject to the
- * refusal. So this line stands on the politeness argument alone, and the
- * refusal is handled where it actually bites, in `main.js`'s
- * `applyAlwaysOnTop`. Whether a floating window is *drawn* over a given game is
- * a separate question this cannot answer, and the brief still defers it to the
- * click-through overlay.
+ * `screen-saver` is granted.
+ *
+ * **The correction that replaced it was also too strong, and it took a second
+ * game to show that.** It read: "Constructing the window with
+ * `alwaysOnTop: true`, as here, is granted at `floating`: the style is applied
+ * when the window is created rather than requested afterwards, and that path is
+ * not subject to the refusal." Measured against a fullscreen Unreal title, the
+ * window came up from this very constructor **with no topmost bit at all** —
+ * the shell's own log recorded it as demoted within a second of launch, then
+ * refused 51 consecutive polite re-asserts over 245 seconds. So the constructor
+ * path is *not* reliably exempt; what is true is only that `screen-saver` is
+ * granted where `floating` is refused, which is what both the explicit press
+ * and `pin.planOnShow` now lean on.
+ *
+ * This line still stands, because the politeness argument for creating the
+ * window at `floating` never depended on the constructor being exempt — it is
+ * about what a readout should ask for by default. The refusal is handled where
+ * it bites, in `main.js`'s `applyAlwaysOnTop` and on the `show` event. Whether
+ * a floating window is *drawn* over a given game is a separate question this
+ * cannot answer, and the brief still defers it to the click-through overlay.
  */
 function createMini(store, origin) {
   const window = new BrowserWindow({

@@ -52,6 +52,46 @@
  */
 const REASSERT_MS = 5000;
 
+/** What an explicit *show* may do, which is more than a tick may.
+ *
+ * **Measured, and it is why this function exists.** With a fullscreen Unreal
+ * game holding the foreground, the compact window came up from its constructor
+ * with no `WS_EX_TOPMOST` bit at all — which `windows.js` used to claim could
+ * not happen — and then sat demoted for **245 seconds across 51 consecutive
+ * refused re-asserts** at `floating`, because that is the only level a tick is
+ * allowed to ask for. One escalation to `screen-saver` was granted immediately.
+ * The window was doing exactly what it was designed to do, and the design was
+ * losing an entire gaming session.
+ *
+ * The reservation in the header below is unchanged and still right: a *timer*
+ * must never escalate, because that is a readout putting itself over somebody's
+ * fullscreen game every five seconds forever. An explicit summon is a different
+ * event — it happens once, and it happens because the operator pressed the
+ * hotkey or clicked the tray.
+ *
+ * **The launch-time restore is deliberately not one of those, and the reason is
+ * measured rather than principled.** The first version of this treated "the
+ * operator left `miniAlwaysOnTop` on" as an ask and escalated on every show.
+ * Under the same game that produced the 51 refusals, that came back **refused at
+ * both levels**: a process that does not hold the foreground is turned down at
+ * `screen-saver` too. The escalation that worked arrived from a window the
+ * operator had just clicked in. So what decides this is not the level and not
+ * the intent, it is *the foreground*, and the only way to win a restore would be
+ * to take the foreground from a fullscreen game at logon — which can minimise
+ * it, and is worse than the problem. `main.js`'s `summonMini` therefore calls
+ * this only from paths that have just focused the window.
+ *
+ * **Only ever from a demoted state.** A window that already floats is left
+ * alone, for the reason `plan()` leaves it alone: an explicit pin press can
+ * have put it at `screen-saver`, that reads as floating here, and asking again
+ * at `floating` would quietly demote it — the escalation is granted, so
+ * `isAlwaysOnTop()` stays true and nothing would report the loss.
+ */
+function planOnShow({ preferred, floating }) {
+  if (!preferred) return { escalate: false };
+  return { escalate: floating === false };
+}
+
 /** Track the compact window against its preference across ticks.
  *
  * Split into `plan` (pure, decides) and `settle` (remembers) because the two
@@ -67,6 +107,12 @@ function createPinKeeper() {
    *  are not the same thing, and the first window after a reopen should report
    *  itself rather than be assumed unchanged. */
   let reported = null;
+
+  /** When the window was first seen demoted, and how many re-asserts have been
+   *  turned down since. `null` means it is not currently demoted — which is
+   *  distinct from "demoted for 0ms", the state one tick after a loss. */
+  let lostAt = null;
+  let refusals = 0;
 
   return {
     /** What level to ask for, or `null` to leave the window alone.
@@ -89,7 +135,60 @@ function createPinKeeper() {
       reported = floating;
       return changed;
     },
+
+    /** What is worth writing down about this tick, or `null` for nothing.
+     *
+     * **Separate memory from `settle`'s on purpose**, and not redundantly: the
+     * two answer different questions with different thresholds. `settle` asks
+     * "has anything changed that the windows and the tray are owed", which
+     * includes the compact window merely opening or closing. This asks "did the
+     * thing we cannot otherwise see just happen", which is only ever a demotion
+     * and its outcome. Sharing one flag would mean one of the two answering the
+     * other's question.
+     *
+     * **Two lines per incident, not one every five seconds.** A demotion that
+     * lasts two minutes is 24 ticks, and 24 identical lines saying the window is
+     * still not floating would bury the two facts that matter under a
+     * transcript of the polling. So the loss is stated once, the refusals are
+     * counted in silence, and the recovery reports how long it took and how
+     * many attempts were turned down. A loss with no recovery line after it is
+     * a window that never came back, which is the shape of the worst case and
+     * should read as one.
+     *
+     * What this deliberately cannot see is a window that keeps the topmost bit
+     * and is simply *below* another topmost window — nothing in this process
+     * can read the z-order. That is a feature of the evidence, not a gap in it:
+     * an occurrence with nothing in the log is that case, and an occurrence
+     * with a LOST line is the other.
+     */
+    track({ before, asked, after }, now = Date.now()) {
+      if (after === false) {
+        if (lostAt === null) {
+          lostAt = now;
+          // A tick that asked and still reads `false` was refused, and that
+          // refusal is the first one.
+          refusals = asked ? 1 : 0;
+          return (
+            "compact window LOST always-on-top" +
+            (before === false ? " (already demoted when first seen)" : "") +
+            (asked ? "; the re-assert at 'floating' was refused" : "")
+          );
+        }
+        if (asked) refusals += 1;
+        return null;
+      }
+
+      if (lostAt === null) return null;
+
+      const seconds = Math.round((now - lostAt) / 1000);
+      const tail = `after ${seconds}s and ${refusals} refused re-assert${refusals === 1 ? "" : "s"}`;
+      lostAt = null;
+      refusals = 0;
+      return after === true
+        ? `compact window REGAINED always-on-top ${tail}`
+        : `compact window closed while still demoted, ${tail}`;
+    },
   };
 }
 
-module.exports = { REASSERT_MS, createPinKeeper };
+module.exports = { REASSERT_MS, createPinKeeper, planOnShow };

@@ -110,6 +110,147 @@ const tests = {
     assert.equal(keeper.settle(false), true, "the reopened window did not report itself");
   },
 
+  // --- planOnShow: the one place escalation is allowed ----------------------
+
+  "showing a demoted window escalates"() {
+    // The measured case: 51 refused polite re-asserts over 245s under a
+    // fullscreen game, because a tick may only ever ask at `floating`.
+    assert.equal(pin.planOnShow({ preferred: true, floating: false }).escalate, true);
+  },
+
+  "showing a window that already floats leaves it alone"() {
+    // An explicit pin press can have put it at `screen-saver`, which reads as
+    // floating here. Asking again at `floating` would demote it, and because
+    // the demotion is granted nothing would report the loss.
+    assert.equal(pin.planOnShow({ preferred: true, floating: true }).escalate, false);
+  },
+
+  "showing does not override the pin being switched off"() {
+    assert.equal(pin.planOnShow({ preferred: false, floating: false }).escalate, false);
+    assert.equal(pin.planOnShow({ preferred: false, floating: true }).escalate, false);
+  },
+
+  "an unknown floating state is not treated as demoted"() {
+    // `null` is "no window to read", and escalating on it would mean asking
+    // the OS about a window that is not there.
+    assert.equal(pin.planOnShow({ preferred: true, floating: null }).escalate, false);
+  },
+
+  "a tick still cannot escalate, whatever showing may do"() {
+    // The reservation the whole file rests on, restated against the new
+    // function so that relaxing one cannot silently relax the other.
+    const keeper = pin.createPinKeeper();
+    for (const floating of [true, false, null]) {
+      const { level } = keeper.plan({ ...NOMINAL, floating });
+      assert.notEqual(level, "screen-saver", `a tick escalated with floating=${floating}`);
+    }
+  },
+
+  // --- track: what an incident leaves behind -------------------------------
+
+  "a healthy tick says nothing"() {
+    const keeper = pin.createPinKeeper();
+    assert.equal(keeper.track({ before: true, asked: null, after: true }), null);
+    assert.equal(keeper.track({ before: null, asked: null, after: null }), null);
+  },
+
+  "a demotion is stated once, not every tick"() {
+    // 24 ticks of "still not floating" would bury the two facts that matter
+    // under a transcript of the polling.
+    const keeper = pin.createPinKeeper();
+    const first = keeper.track({ before: false, asked: "floating", after: false });
+    assert.match(first, /LOST always-on-top/);
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal(
+        keeper.track({ before: false, asked: "floating", after: false }),
+        null,
+        "the demotion was restated on a later tick",
+      );
+    }
+  },
+
+  "the recovery carries the duration and the number of refusals"() {
+    // The whole point of writing any of this down: "a minute or two" becomes a
+    // number, and the refusal count says whether the re-assert was being turned
+    // down or never attempted.
+    const keeper = pin.createPinKeeper();
+    const t0 = 1_000_000;
+    keeper.track({ before: true, asked: "floating", after: false }, t0);
+    for (let i = 1; i <= 18; i += 1) {
+      keeper.track({ before: false, asked: "floating", after: false }, t0 + i * 5000);
+    }
+    const note = keeper.track({ before: false, asked: "floating", after: true }, t0 + 95_000);
+    assert.match(note, /REGAINED/);
+    assert.match(note, /95s/);
+    assert.match(note, /19 refused re-asserts/);
+  },
+
+  "one refused re-assert is not pluralised"() {
+    const keeper = pin.createPinKeeper();
+    keeper.track({ before: true, asked: "floating", after: false }, 0);
+    const note = keeper.track({ before: false, asked: "floating", after: true }, 3000);
+    assert.match(note, /1 refused re-assert\b/);
+    assert.ok(!/re-asserts/.test(note), `pluralised a single attempt: ${note}`);
+  },
+
+  "a tick that did not ask does not count as a refusal"() {
+    // `plan` returns no level while the operator has the pin switched off, and
+    // counting those as refusals would invent an argument nobody had.
+    const keeper = pin.createPinKeeper();
+    keeper.track({ before: false, asked: null, after: false }, 0);
+    const note = keeper.track({ before: false, asked: null, after: true }, 10_000);
+    assert.match(note, /0 refused re-asserts/);
+  },
+
+  "a window closed while demoted is reported as that, not as a recovery"() {
+    const keeper = pin.createPinKeeper();
+    keeper.track({ before: true, asked: "floating", after: false }, 0);
+    const note = keeper.track({ before: false, asked: null, after: null }, 20_000);
+    assert.match(note, /closed while still demoted/);
+    assert.ok(!/REGAINED/.test(note), "closing was reported as coming back");
+  },
+
+  "a fresh incident after a recovery is reported again"() {
+    const keeper = pin.createPinKeeper();
+    keeper.track({ before: true, asked: "floating", after: false }, 0);
+    keeper.track({ before: false, asked: "floating", after: true }, 5000);
+    const second = keeper.track({ before: true, asked: "floating", after: false }, 60_000);
+    assert.match(second, /LOST always-on-top/, "the second incident went unreported");
+  },
+
+  "the counters reset between incidents"() {
+    const keeper = pin.createPinKeeper();
+    keeper.track({ before: true, asked: "floating", after: false }, 0);
+    for (let i = 1; i <= 5; i += 1) {
+      keeper.track({ before: false, asked: "floating", after: false }, i * 5000);
+    }
+    keeper.track({ before: false, asked: "floating", after: true }, 30_000);
+
+    keeper.track({ before: true, asked: "floating", after: false }, 100_000);
+    const note = keeper.track({ before: false, asked: "floating", after: true }, 105_000);
+    assert.match(note, /5s and 1 refused re-assert\b/, `carried state over: ${note}`);
+  },
+
+  "a window that was already demoted when first seen says so"() {
+    // Distinguishable from a window that was floating and lost it, because the
+    // two have different causes: one is a strip mid-session, the other is a
+    // constructor that never got the bit.
+    const keeper = pin.createPinKeeper();
+    const note = keeper.track({ before: false, asked: "floating", after: false });
+    assert.match(note, /already demoted when first seen/);
+  },
+
+  "tracking and settling keep their own memory"() {
+    // They answer different questions: `settle` asks what the windows and the
+    // tray are owed, `track` asks what the log is owed. A shared flag would
+    // mean one answering the other's.
+    const keeper = pin.createPinKeeper();
+    keeper.settle(false);
+    keeper.settle(true);
+    const note = keeper.track({ before: true, asked: "floating", after: false });
+    assert.match(note, /LOST/, "settle's memory swallowed the first tracked loss");
+  },
+
   "keepers do not share state"() {
     const a = pin.createPinKeeper();
     const b = pin.createPinKeeper();
