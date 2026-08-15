@@ -10,6 +10,7 @@ const {
   globalShortcut,
   ipcMain,
   nativeImage,
+  net,
   shell,
 } = require("electron");
 
@@ -46,6 +47,24 @@ const { isElevated } = require("./elevation");
 const ORIGIN = config.backendUrl();
 const HOTKEY = "Control+Alt+M";
 const LAUNCHER = path.join(__dirname, "launcher.html");
+
+/** The probe has to answer with the same authority that will load the page.
+ *
+ * `globalThis.fetch` in the main process is **Node's**, and Node does not read
+ * the Windows certificate store. Against a locally-trusted certificate — mkcert
+ * here, a corporate CA elsewhere — it fails with
+ * `UNABLE_TO_VERIFY_LEAF_SIGNATURE` while Chromium, which does read that store,
+ * loads the very same URL without complaint. Two different trust stores for
+ * "can we reach it" and "load it" is not a detail: it puts the launcher in
+ * front of an operator, saying nothing is being recorded, about a backend whose
+ * dashboard would have rendered perfectly. Measured on this machine the day TLS
+ * was turned on, and it cost an evening.
+ *
+ * `net.fetch` goes through Chromium's stack, so one authority answers both
+ * questions. Wrapped rather than passed by reference because it needs its
+ * receiver, and it is only valid after `app` is ready — which every caller is.
+ */
+const probeFetch = (input, init) => net.fetch(input, init);
 
 /** How often the launcher re-probes while it is on screen.
  *
@@ -272,7 +291,7 @@ function startLauncherPoll() {
   stopLauncherPoll();
   state.launcherTimer = setInterval(async () => {
     if (!state.showingLauncher) return stopLauncherPoll();
-    const result = await health.probe(ORIGIN);
+    const result = await health.probe(ORIGIN, probeFetch);
     if (!health.shouldLoadApp(result.verdict)) {
       // Still down. Tell the page what we learned so its detail line stays
       // current rather than freezing on the first error.
@@ -342,7 +361,7 @@ async function createMainWindow() {
     window.hide();
   });
 
-  const result = await health.probe(ORIGIN);
+  const result = await health.probe(ORIGIN, probeFetch);
   if (health.shouldLoadApp(result.verdict)) {
     // Including `unauthorized`: the backend is up and answering correctly, and
     // the page carries the token gate, which is the only thing that can fix it.
@@ -373,7 +392,7 @@ async function openMini({ focus = true } = {}) {
   // Checked before the window is created rather than after it fails to load.
   // A 300×260 launcher is not a useful screen, and two windows both saying the
   // backend is down is one more than the fact deserves.
-  const result = await health.probe(ORIGIN);
+  const result = await health.probe(ORIGIN, probeFetch);
   if (!health.shouldLoadApp(result.verdict)) {
     console.warn("[pcmonitor] not opening /mini: the backend is not answering");
     if (state.main && !state.main.isDestroyed()) {
@@ -536,7 +555,7 @@ function senderWindow(event) {
 function registerIpc() {
   ipcMain.handle("shell:get-state", (event) => shellState(event.sender));
 
-  ipcMain.handle("shell:probe", () => health.probe(ORIGIN));
+  ipcMain.handle("shell:probe", () => health.probe(ORIGIN, probeFetch));
 
   /** The only handler that starts a process, and the only one with a caller
    *  check.

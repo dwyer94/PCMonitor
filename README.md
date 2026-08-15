@@ -1087,11 +1087,19 @@ Verify in this order, because each step isolates one failure:
 | Chrome offers "Install app", not "Add to Home screen" | The point of the exercise |
 | Shell reconnects; `/api/health` still 200 from loopback | Nothing on this machine regressed |
 
-Rolling back is deleting those two `.env` lines and restarting. Neither the
-frontend nor the shell needs a code change: the socket scheme is derived from
-`location.protocol`, and Electron 40's bundled Node reads the Windows trust
-store, so the health probe validates a mkcert certificate without help. Both
-were measured rather than assumed.
+Rolling back is deleting those two `.env` lines and restarting. The frontend
+needs no change — the socket scheme is derived from `location.protocol`.
+
+**The shell did need one, and it is worth knowing why.** Its health probe used
+`globalThis.fetch`, which in Electron's main process is *Node's*, and Node does
+not read the Windows certificate store. Chromium does. So the probe rejected the
+mkcert certificate with `UNABLE_TO_VERIFY_LEAF_SIGNATURE` while every window and
+the phone loaded the same URL happily, and the shell showed "the backend is not
+answering, nothing is being recorded" over a backend that was recording. It now
+passes `net.fetch` — Chromium's stack — so the question "can we reach it" is
+answered by the same authority that will load the page. If you are running a
+shell build older than that fix, `setx NODE_EXTRA_CA_CERTS "%LOCALAPPDATA%\mkcert\rootCA.pem"`
+is the workaround.
 
 The certificate expires in about 27 months; the mkcert CA lasts ten years. When
 the page stops loading on a date that means nothing to you, it is the leaf.

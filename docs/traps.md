@@ -489,12 +489,27 @@ Electron shell.
   Worth pairing with the reverse habit: when a shell and an operator disagree
   about whether a path exists, suspect the tooling's view before either party's
   memory.
-- **Node's `fetch` in the Electron main process trusts the Windows certificate
-  store**, so a mkcert-issued certificate needs no `NODE_EXTRA_CA_CERTS` and no
-  switch to `net.fetch`. This is worth writing down mainly because the opposite
-  is the well-known answer — Node historically shipped its own CA list — and it
-  was measured rather than assumed: Electron 40.10.6 / Node 24.15.0, both
-  `globalThis.fetch` and `net.fetch` returning 200 against a loopback server
-  using the cert. A downgrade could regress it, and the symptom would be nasty:
-  `health.probe` throws, `classify` returns `down`, and `down` is the one verdict
-  that offers to start a **second** backend against the same `history.db`.
+- **`globalThis.fetch` in the Electron main process is Node's, and Node does not
+  read the Windows certificate store.** Chromium does. So the moment the backend
+  moved to a mkcert certificate, `health.probe` failed with
+  `UNABLE_TO_VERIFY_LEAF_SIGNATURE` while every browser window — and the phone —
+  loaded the identical URL without complaint. The shell sat showing "the backend
+  is not answering. Nothing is being recorded" in front of a backend that was
+  recording fine. Fixed by passing `net.fetch` into `probe`, so one trust store
+  answers both "can we reach it" and "load it". `NODE_EXTRA_CA_CERTS` pointed at
+  `mkcert -CAROOT`'s `rootCA.pem` also works and is the right emergency patch,
+  but it is per-machine configuration for what is a code-level mistake.
+- **`describeError` names four error codes and falls back to `error.message`,
+  which for undici is the useless string `fetch failed`.** A rejected
+  certificate and plain-HTTP-to-a-TLS-port both surface as those two words, and
+  telling them apart took most of an evening; the actual cause was one
+  `error.cause.code` away the whole time. When a diagnostic string is the only
+  thing an operator gets, do not throw away the field that distinguishes the
+  cases.
+- **Do not trust an agent's shell as a witness for the operator's session.**
+  Every measurement run through Claude Code's tools said Node validated the
+  mkcert certificate and returned 200; the identical script run by the operator
+  in their own terminal returned `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. The same
+  session had already shown the two disagreeing about whether a directory
+  existed. Where a conclusion depends on process environment or the filesystem,
+  the operator's own terminal is the only witness that counts.

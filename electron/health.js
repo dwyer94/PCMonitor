@@ -67,11 +67,35 @@ function classify(outcome) {
 /** A sentence, not a stack trace. This reaches the launcher window and is the
  *  only explanation the operator gets, so `ECONNREFUSED` is spelled out. */
 function describeError(error) {
-  const code = error && (error.code || (error.cause && error.cause.code));
-  if (code === "ECONNREFUSED") return "nothing is listening on that port";
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "that host name does not resolve";
-  if (code === "ETIMEDOUT" || error.name === "TimeoutError") {
+  // Two vocabularies, because two stacks reach here. Node reports a `code` and
+  // says `ECONNREFUSED`; Chromium reports through the *message* and says
+  // `net::ERR_CONNECTION_REFUSED`. `probe` runs on Chromium's stack in the app
+  // and Node's in the tests, so matching only one of them silently reduces this
+  // function to passing a raw error string to an operator — which is the exact
+  // thing its docstring promises not to do.
+  const code = (error && (error.code || (error.cause && error.cause.code))) || "";
+  const text = [code, error && error.message, error && error.cause && error.cause.message]
+    .filter(Boolean)
+    .join(" ");
+
+  if (/ECONNREFUSED|ERR_CONNECTION_REFUSED/.test(text)) return "nothing is listening on that port";
+  if (/ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED/.test(text)) {
+    return "that host name does not resolve";
+  }
+  if (/ETIMEDOUT|ERR_TIMED_OUT|ERR_CONNECTION_TIMED_OUT/.test(text) || error.name === "TimeoutError") {
     return "no answer before the timeout — a firewall, or a host that is not there";
+  }
+  // The one that cost an evening. Both vocabularies again: Chromium says
+  // ERR_CERT_*, Node says UNABLE_TO_VERIFY_LEAF_SIGNATURE. Named explicitly
+  // because "fetch failed" sent the operator to look at the backend, which was
+  // healthy and recording the whole time.
+  if (/ERR_CERT|UNABLE_TO_VERIFY|SELF_SIGNED|DEPTH_ZERO|CERT_HAS_EXPIRED|ALTNAME/.test(text)) {
+    return "the certificate was refused — the CA that signed it is not trusted here";
+  }
+  // Answered, then hung up. Overwhelmingly this is http:// aimed at a TLS port,
+  // which is what a half-finished move to HTTPS leaves behind.
+  if (/ERR_EMPTY_RESPONSE|ECONNRESET|EPROTO|UND_ERR_SOCKET/.test(text)) {
+    return "something answered on that port and closed — an http:// URL against an https:// port?";
   }
   if (error.name === "AbortError") return "the probe was cancelled";
   return (error && error.message) || String(error);
@@ -87,8 +111,15 @@ function describeError(error) {
  * failure — this probe is *expected* to be refused on a backend configured
  * that way, and the page handles it from there.
  *
- * `fetchImpl` is injectable so the tests can drive every branch of `classify`
- * without a listening socket.
+ * `fetchImpl` is injectable for two reasons, and the second one is not a test
+ * convenience. The tests drive every branch of `classify` through it without a
+ * listening socket — and **main.js passes Electron's `net.fetch` in
+ * production**, because the default below is Node's, and Node does not read the
+ * Windows certificate store. Against a locally-trusted certificate that fails
+ * with `UNABLE_TO_VERIFY_LEAF_SIGNATURE` while Chromium loads the same URL
+ * happily, so the probe would report a backend down whose dashboard renders
+ * perfectly. The default stays Node's `fetch` so this file remains requirable
+ * outside Electron, which is what lets the tests run in plain Node at all.
  */
 async function probe(baseUrl, fetchImpl = globalThis.fetch) {
   const url = `${baseUrl.replace(/\/+$/, "")}/api/health`;
