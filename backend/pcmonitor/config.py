@@ -242,6 +242,19 @@ class Settings(BaseSettings):
     # baseline. 20% keeps 92.5% of samples and moves the qualifying median
     # temperature by 0.1 °C. See the README for the full distribution.
     alert_idle_max_load: float = 20.0
+    # How long the load has to have *stayed* under that limit before a sample
+    # counts as idle. Load drops between one poll and the next; the die takes
+    # tens of seconds to follow, so an instantaneous gate collects cooling-curve
+    # temperatures and calls them rest. Every false drift alert this machine has
+    # raised came through that hole — see the module docstring in
+    # alerts/baseline.py for the measurements. 120s is comfortably past the
+    # observed settling time and still leaves ordinary idle stretches qualifying.
+    alert_idle_dwell: float = 120.0
+    # The recent window must reach back at least this far before it is a window
+    # at all. The sample count alone is met within a minute of a cold boot, when
+    # the board is still six degrees under its steady state and every derived
+    # over-ambient reading is inflated by the difference.
+    alert_min_recent_span: float = 1800.0
 
     # "Median over the last hour against the 30-day median." The baseline
     # window ends where the recent window begins, so current drift is never

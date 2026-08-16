@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..models import Frame
-from .baseline import DriftResult, evaluate_drift, resolve_idle_key
+from .baseline import DriftResult, evaluate_drift, format_duration as _duration, resolve_idle_key
 from .notify import NtfyNotifier
 from .processes import snapshot as process_snapshot
 from .processes import summarise as summarise_processes
@@ -127,6 +127,8 @@ class AlertEngine:
         enabled: bool = True,
         idle_sensor_key: str | None = None,
         idle_max_load: float = 15.0,
+        idle_dwell: float = 120.0,
+        min_recent_span: float = 1800.0,
         recent_window: float = 3600.0,
         baseline_window: float = 30 * 86400.0,
         baseline_interval: float = 300.0,
@@ -146,6 +148,8 @@ class AlertEngine:
 
         self.idle_sensor_key = idle_sensor_key
         self.idle_max_load = idle_max_load
+        self.idle_dwell = idle_dwell
+        self.min_recent_span = min_recent_span
         self.recent_window = recent_window
         self.baseline_window = baseline_window
         self.baseline_interval = baseline_interval
@@ -500,6 +504,8 @@ class AlertEngine:
                 baseline_window=self.baseline_window,
                 min_samples=self.baseline_min_samples,
                 max_points=self.baseline_max_points,
+                idle_dwell=self.idle_dwell,
+                min_recent_span=self.min_recent_span,
             )
             self._apply_drift(rule, state, result)
 
@@ -643,6 +649,8 @@ class AlertEngine:
             "jobs_dropped": self.jobs_dropped,
             "idle_sensor_key": self._resolved_idle_key,
             "idle_max_load": self.idle_max_load,
+            "idle_dwell": self.idle_dwell,
+            "min_recent_span": self.min_recent_span,
             "recent_window": self.recent_window,
             "baseline_window": self.baseline_window,
             "last_baseline_pass": self.last_baseline_pass,
@@ -656,18 +664,3 @@ def _gap(unit: str) -> str:
     return "" if unit in ("%", "") else " "
 
 
-def _duration(seconds: float) -> str:
-    """A window length in the unit a human would have used for it.
-
-    The windows are configurable, and shrinking them for a test turned the
-    alert text into "the last 0.0h ... its 0-day median", which reads as a bug
-    even when the arithmetic behind it is right.
-    """
-    if seconds < 90:
-        return f"{seconds:.0f}s"
-    if seconds < 3600:
-        return f"{seconds / 60:.0f}min"
-    if seconds < 172800:
-        text = f"{seconds / 3600:.1f}"
-        return f"{text.removesuffix('.0')}h"
-    return f"{seconds / 86400:.0f}-day"

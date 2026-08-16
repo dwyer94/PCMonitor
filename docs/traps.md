@@ -81,6 +81,32 @@ Electron shell.
   it reports `insufficient idle history: N/30 recent, M/30 baseline` through
   `/api/alerts` rather than firing or claiming health. Check that field before
   concluding a baseline rule is working.
+- **A per-sample idle gate does not measure idle.** Load drops to idle between
+  one poll and the next; the die takes tens of seconds to follow. So every
+  momentary dip during a busy hour contributes a cooling-curve temperature to
+  the population that is supposed to describe rest, and the bias only runs one
+  way — the 30-day baseline reads the 1m tier, where a burst lifts the whole
+  minute's mean and excludes it *together with its heat*, while the 1s recent
+  window keeps the tail and throws away only the burst itself. Every false drift
+  alert this machine has raised came from that. The tell in the stored event is
+  a tiny `recent_samples` against a large `recent_total`: 45 of 3582, all of
+  them within a minute of >20% load.
+- **The fix for that gate has a mute button in it, and the obvious form of the
+  fix presses it.** Requiring every sample in the dwell to be under the limit
+  reads as the strict, safe choice; against the real history it returned a
+  verdict at 2 of 23 points instead of 14, because this machine's load median is
+  14.7% and it crosses a 20% gate on background noise every few seconds — there
+  is no 120-second stretch in a day of genuine idle where *every* sample is
+  under. A trailing mean is both the physically right quantity (the sensor
+  integrates average power) and the one that leaves the alarm able to speak.
+  Caught only by replaying the recorded past; every fixture written for the fix
+  used a flat idle load and passed under both rules.
+- **Two of the false drift alerts were the board warming up, not the gate.**
+  Both fired 5.5 minutes after a restart, on ~330 samples — `min_samples` is met
+  long before steady state, and on a cold boot all seven board sensors sit ~6 °C
+  under their normal values while the die is at temperature in seconds, so every
+  derived over-ambient reading is inflated by the difference. A sample count is
+  not a window; check the span too.
 - **`health.sources` only ever arrives on a snapshot, and the hub sends a
   snapshot on a *layout* change — not on a state change.** A `frame` carries
   nothing but `state` and `values`. So a banner keyed on `sources[...].frozen`

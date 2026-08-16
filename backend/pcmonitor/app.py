@@ -433,6 +433,8 @@ def create_app() -> FastAPI:
             enabled=settings.alerts,
             idle_sensor_key=settings.alert_idle_sensor_key,
             idle_max_load=settings.alert_idle_max_load,
+            idle_dwell=settings.alert_idle_dwell,
+            min_recent_span=settings.alert_min_recent_span,
             recent_window=settings.alert_recent_window,
             baseline_window=settings.alert_baseline_window,
             baseline_interval=settings.alert_baseline_interval,

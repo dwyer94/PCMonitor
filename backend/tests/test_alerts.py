@@ -506,6 +506,183 @@ def test_the_idle_gate_keeps_a_gaming_session_out_of_the_baseline():
         assert ungated.ok and ungated.breaching, ungated.to_dict()
 
 
+def test_the_idle_gate_must_have_held_not_merely_been_true():
+    """The shape of every false drift alert this machine has raised.
+
+    A busy hour whose load dips under the limit for a second at a time. The die
+    is still on its cooling curve at each dip, so a per-sample gate collects a
+    hot population and calls it rest. Reproduced from the real one: in the hour
+    that fired on 2026-08-14 23:50, 45 of 3582 samples passed the gate and every
+    one of them had been busy within the preceding minute.
+    """
+    with TempStore() as store:
+        now = time.time()
+        write_history(store, now - 1200, [(43.0, 5.0) for _ in range(900)])
+        # 60 °C throughout — the machine never actually cools. Every sixth
+        # sample happens to catch load on its way down.
+        busy = [(60.0, 5.0 if i % 6 == 0 else 40.0) for i in range(300)]
+        write_history(store, now - 300, busy)
+
+        r = rule(kind=RuleKind.BASELINE, delta=8.0, hysteresis=2.0, require_idle=True)
+        common = dict(
+            idle_key=LOAD_KEY, idle_max=20.0, recent_window=300,
+            baseline_window=1200, min_samples=30, now=now,
+        )
+
+        # Per-sample, the dips alone are enough to reach a verdict, and the
+        # verdict is a 17 °C cooler failure that is not happening.
+        instant = evaluate_drift(store, r, idle_dwell=0.0, **common)
+        assert instant.ok and instant.breaching, instant.to_dict()
+        assert instant.recent_samples == 50, instant.recent_samples
+
+        # Held, nothing in that hour qualifies, and the rule says so.
+        held = evaluate_drift(store, r, idle_dwell=120.0, **common)
+        assert not held.ok and not held.breaching, held.to_dict()
+        assert held.recent_samples == 0, held.recent_samples
+        assert held.recent_total == 300, held.recent_total
+
+
+def test_the_dwell_does_not_throw_away_a_genuinely_idle_machine():
+    """The over-correction guard: a real climb at real idle must still fire.
+
+    This is the failure the project exists to catch, so it is the one thing the
+    fix for the false alerts is not allowed to cost.
+    """
+    with TempStore() as store:
+        now = time.time()
+        write_history(store, now - 1200, [(43.0, 5.0) for _ in range(900)])
+        write_history(store, now - 300, [(53.0, 5.0) for _ in range(300)])
+
+        r = rule(kind=RuleKind.BASELINE, delta=8.0, hysteresis=2.0, require_idle=True)
+        result = evaluate_drift(
+            store, r, idle_key=LOAD_KEY, idle_max=20.0, recent_window=300,
+            baseline_window=1200, min_samples=30, idle_dwell=120.0, now=now,
+        )
+        assert result.ok, result.reason
+        assert result.breaching, result.to_dict()
+        assert 9.5 < result.difference < 10.5, result.difference
+        # The dwell costs exactly its own length off the front of the window.
+        assert result.recent_samples == 180, result.recent_samples
+
+
+def test_a_noisy_idle_machine_still_qualifies():
+    """The regression that nearly shipped with the fix for the false alerts.
+
+    A gate that demanded *every* sample in the dwell be under the limit read as
+    the strict, safe choice. On this machine it is the mute button: load has a
+    median of 14.7% and crosses 20% on background noise every few seconds, so
+    the real history contains no qualifying 120-second stretch in a whole day of
+    genuine idle, and the alarm the project exists for would never speak again.
+
+    The fixtures that came with the fix all used a flat 5% load and passed under
+    both rules, which is exactly why this one is noisy.
+    """
+    with TempStore() as store:
+        now = time.time()
+        # Mean 15.5%, but a quarter of the samples are over the limit and the
+        # longest unbroken run beneath it is three samples long.
+        noise = [12.0, 14.0, 25.0, 11.0]
+        baseline = [(43.0, noise[i % 4]) for i in range(900)]
+        recent = [(53.0, noise[i % 4]) for i in range(300)]
+        write_history(store, now - 1200, baseline)
+        write_history(store, now - 300, recent)
+
+        r = rule(kind=RuleKind.BASELINE, delta=8.0, hysteresis=2.0, require_idle=True)
+        result = evaluate_drift(
+            store, r, idle_key=LOAD_KEY, idle_max=20.0, recent_window=300,
+            baseline_window=1200, min_samples=30, idle_dwell=120.0, now=now,
+        )
+        assert result.ok, result.reason
+        assert result.recent_samples == 180, result.recent_samples
+        assert result.breaching, result.to_dict()
+        assert 9.5 < result.difference < 10.5, result.difference
+
+
+def test_a_hole_in_time_restarts_the_dwell_clock():
+    """An outage is not evidence of quiet. Whatever happened during it was not
+    observed, so the run has to build again from the first sample after it."""
+    with TempStore() as store:
+        now = time.time()
+        write_history(store, now - 2400, [(43.0, 5.0) for _ in range(900)])
+        r = rule(kind=RuleKind.BASELINE, delta=8.0, hysteresis=2.0, require_idle=True)
+        common = dict(
+            idle_key=LOAD_KEY, idle_max=20.0, recent_window=1000,
+            baseline_window=2400, min_samples=30, idle_dwell=120.0, now=now,
+        )
+
+        # 200s of idle, a 400s outage, then 200s more.
+        write_history(store, now - 1000, [(50.0, 5.0) for _ in range(200)])
+        write_history(store, now - 400, [(50.0, 5.0) for _ in range(200)])
+        holed = evaluate_drift(store, r, **common)
+
+    with TempStore() as store:
+        write_history(store, now - 2400, [(43.0, 5.0) for _ in range(900)])
+        # The same 400 samples, uninterrupted.
+        write_history(store, now - 400, [(50.0, 5.0) for _ in range(400)])
+        contiguous = evaluate_drift(store, r, **common)
+
+    assert holed.recent_samples < contiguous.recent_samples, (
+        holed.recent_samples, contiguous.recent_samples)
+    # Each side of the hole pays the dwell separately: 80 + 80, not 280.
+    assert holed.recent_samples == 160, holed.recent_samples
+    assert contiguous.recent_samples == 280, contiguous.recent_samples
+
+
+def test_a_missing_target_reading_does_not_break_the_quiet_run():
+    """The load evidence for that instant is still good. The machine did not
+    become busy because one sensor dropped out of one frame."""
+    with TempStore() as store:
+        now = time.time()
+        write_history(store, now - 1200, [(43.0, 5.0) for _ in range(900)])
+        for i in range(300):
+            frame = Frame(ts=now - 300 + i)
+            frame.add(reading(LOAD_KEY, 5.0, Unit.PERCENT))
+            if i % 2 == 0:
+                frame.add(reading(CPU_KEY, 53.0))
+            store._write_frame(frame)
+        store._commit()
+
+        r = rule(kind=RuleKind.BASELINE, delta=8.0, hysteresis=2.0, require_idle=True)
+        result = evaluate_drift(
+            store, r, idle_key=LOAD_KEY, idle_max=20.0, recent_window=300,
+            baseline_window=1200, min_samples=30, idle_dwell=120.0, now=now,
+        )
+        assert result.ok, result.reason
+        # Half of the 180 post-dwell samples carry a value; the gaps in the
+        # target did not reset the clock on the way through.
+        assert result.recent_samples == 90, result.recent_samples
+        assert result.recent == 53.0, result.recent
+
+
+def test_a_cold_boot_is_refused_rather_than_answered():
+    """Two of this machine's false alerts fired five and a half minutes after a
+    restart. The sample count was met; the board was still six degrees cold, so
+    every derived over-ambient reading was inflated by the difference."""
+    with TempStore() as store:
+        now = time.time()
+        # Deliberately not a 30-day baseline: that window falls to the 1m tier,
+        # which nothing has downsampled into here, and the test would then be
+        # measuring an empty table rather than the span floor.
+        write_history(store, now - 7000, [(43.0, 5.0) for _ in range(3000)])
+        # The machine came back 5.5 minutes ago and has been quiet since.
+        write_history(store, now - 330, [(53.0, 5.0) for _ in range(330)])
+
+        r = rule(kind=RuleKind.BASELINE, delta=8.0, hysteresis=2.0, require_idle=True)
+        common = dict(
+            idle_key=LOAD_KEY, idle_max=20.0, recent_window=3600,
+            baseline_window=7200, min_samples=30, idle_dwell=120.0, now=now,
+        )
+
+        # Nothing about the dwell stops this one: the machine really is idle.
+        without = evaluate_drift(store, r, min_recent_span=0.0, **common)
+        assert without.ok and without.breaching, without.to_dict()
+
+        refused = evaluate_drift(store, r, min_recent_span=1800.0, **common)
+        assert not refused.ok and not refused.breaching, refused.to_dict()
+        assert "restart" in (refused.reason or ""), refused.reason
+        assert 300 < (refused.detail["recent_span_seconds"] or 0) < 360
+
+
 def test_too_little_history_is_never_a_verdict():
     with TempStore() as store:
         now = time.time()

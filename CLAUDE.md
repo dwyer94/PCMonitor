@@ -37,7 +37,7 @@ CSV export. `/` carries the strip chart along its bottom edge — 22 non-static
 Temperature and Fan channels overlaid as departures from their own hourly
 median.
 
-**82/82 frontend tests, 162/162 backend**, plus 44 pure and 18 in-process
+**82/82 frontend tests, 190/190 backend**, plus 44 pure and 18 in-process
 Electron tests. Verified against this machine's own recorded past rather than
 fixtures: real `process` gaps, a real clean restart, real threshold and baseline
 alerts, a forced backend kill and restart, and every layout case measured in the
@@ -143,6 +143,15 @@ ones a change is most likely to walk into:
   everything else goes to a worker task.
 - **Absence never fires and never resolves**, but a *gate* that cannot be read
   does disarm.
+- **The drift rules' idle gate is a trailing mean over a dwell, never a
+  per-sample test.** Load falls to idle in one poll; the die takes tens of
+  seconds. A per-sample gate selects idle *instants* and feeds the median a
+  population of cooling curves — the cause of every false drift alert this
+  machine has raised. It must be the *mean* over the window and not every
+  sample: the all-samples form mutes the rule outright here, where load crosses
+  the 20% gate on noise every few seconds. And a sample count is not a window,
+  so the recent window must span `alert_min_recent_span` before it can answer —
+  a cold board reads several degrees low while the die does not.
 - **Static classification blocks baseline rules and must NOT block threshold
   rules.** A seized fan and a fan-stopped GPU read the same constant 0 RPM.
 - **A synthetic or replay source never reaches the recorder.** Its sensor keys

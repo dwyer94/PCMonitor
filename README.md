@@ -273,6 +273,8 @@ env-var only:
 | `PCMON_LAYOUT_PATH` | `backend/data/layouts.json` | Dashboard layouts, one document per view. Hand-editable. **Nothing is seeded** — see [The grid](#the-grid) |
 | `PCMON_ALERT_IDLE_SENSOR_KEY` | auto | Discovered from the frame; pins the idle qualifier |
 | `PCMON_ALERT_IDLE_MAX_LOAD` | `20.0` | CPU load below which a sample counts as idle. See below |
+| `PCMON_ALERT_IDLE_DWELL` | `120.0` | Seconds the *mean* load must have stayed under that gate before a sample counts. `0` restores the per-sample gate |
+| `PCMON_ALERT_MIN_RECENT_SPAN` | `1800.0` | Recorded history the recent window must reach back before a drift rule will answer at all |
 | `PCMON_ALERT_RECENT_WINDOW` | `3600` | Recent side of a drift comparison |
 | `PCMON_ALERT_BASELINE_WINDOW` | `2592000` | 30 days. Ends where the recent window begins |
 | `PCMON_ALERT_BASELINE_INTERVAL` | `300` | How often drift rules run. Never per poll |
@@ -845,6 +847,39 @@ for a 0.1 °C difference in the qualifying median, so **the default is now 20%**
 One caveat worth stating: this was measured during an active session, so it is
 an upper bound on true overnight idle. The direction holds regardless — a gate
 near the median is fragile wherever the median sits.
+
+#### The gate has to have held
+
+The level is only half of it. A sample also has to sit inside a stretch the
+machine spent at rest, because load falls to idle between one poll and the next
+while the die needs tens of seconds to follow it. Testing each sample on its own
+therefore selects idle *instants*, and every momentary dip in a busy hour
+donates a cooling-curve temperature to a median that is supposed to describe
+rest. That was the cause of all eight false drift alerts this machine raised
+between 08-11 and 08-15: in the hour behind the worst of them, 45 of 3582
+samples passed the level test and every one had been above 20% load within the
+preceding minute, while the longest genuinely quiet stretch in that hour was
+five seconds.
+
+So `PCMON_ALERT_IDLE_DWELL` (default 120s) requires the **mean** load over the
+preceding window to be under the gate before a sample counts.
+
+The mean rather than every sample in the window, which is worth stating because
+the stricter rule is the tempting one and it disables the alarm outright here —
+with a 14.7% median against a 20% gate, load crosses the limit on background
+noise every few seconds and the recorded history contains no 120-second stretch
+in a whole day of idle where every sample is under. Replayed over the real
+database, the all-samples rule reached a verdict at 2 of the 23 points where a
+full window existed; the trailing mean reached one at 14, refused every window
+that had produced a false alert, and moved the surviving verdicts by less than
+half a degree.
+
+`PCMON_ALERT_MIN_RECENT_SPAN` (default 1800s) covers the other two false
+alerts, which were not the gate at all: both fired 5.5 minutes after a restart,
+because the sample minimum is met within a minute of a cold boot while the board
+— the reference the derived over-ambient sensors subtract — is still about six
+degrees below its steady state. Until the recent window reaches back that far,
+the rule answers "too soon after a restart to compare" instead of guessing.
 
 ### On fire
 

@@ -138,6 +138,33 @@ Split out of [CLAUDE.md](../CLAUDE.md); the files themselves are listed in
 - **The engine's `on_frame` is synchronous and does no I/O.** Comparisons only.
   The snapshot, the SQLite write, the ntfy push and the 30-day median all go to
   a worker task. Baseline drift runs on a timer, never per poll.
+- **The idle gate is a trailing mean over a dwell, not a per-sample test.** A
+  drift rule compares rest against rest, so its filter has to select idle
+  *states*. Load falls to idle between one poll and the next while the die needs
+  tens of seconds to follow, so a per-sample test selects idle *instants* and
+  hands the median a population of cooling-curve temperatures. That is not a
+  theoretical objection: every false drift alert this machine raised came
+  through it, and in the hour behind the worst of them 45 of 3582 samples passed
+  the gate while the longest genuinely quiet stretch was five seconds. A sample
+  now qualifies only when the mean load over the preceding `alert_idle_dwell`
+  seconds is under the limit.
+- **The mean, and emphatically not every sample in the window.** Requiring each
+  sample to be under the limit is the stricter-sounding rule and it silently
+  disables the alarm: this machine's load median is 14.7% against a 20% gate, so
+  it crosses the limit on background noise every few seconds and the real
+  history holds no qualifying 120-second stretch in a whole day of idle.
+  Measured on the recorded past — the all-samples rule returned a verdict at 2
+  of 23 points where a full window existed, against 14 for the mean. Average
+  load is also the physically honest qualifier, because what the target sensor
+  integrates is average power; a one-second blip to 60% deposits no heat worth
+  measuring.
+- **A count of samples is not a window; the recent window must also span.**
+  `alert_baseline_min_samples` is reached within a minute of a cold boot, when
+  the board — the reference every derived over-ambient sensor subtracts — is
+  still six degrees under its steady state while the die is at temperature in
+  seconds. Two false alerts fired five and a half minutes after a restart on
+  exactly that. `alert_min_recent_span` refuses to answer until the recorded
+  history reaches back far enough, which is a refusal and not a verdict.
 - **The bundle is open; the data is closed.** Everything under `/api` and `/ws`
   needs the token, except `/api/auth`. The page does not, because the page is
   where the token gets typed — gate it and the phone can never get past a blank
